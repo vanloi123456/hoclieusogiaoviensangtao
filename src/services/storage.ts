@@ -51,6 +51,7 @@ const REMOVED_ITEM_IDS = new Set([
   'item_tungubietbay_vercel',
   'item_keoco_kienthuc_restored',
   'item_lophocao3d_v2_gvsangtao',
+  'item_taovideotuongtac_gemini',
 ]);
 
 const BUNDLED_ADDON_IDS = new Set<string>([
@@ -67,9 +68,14 @@ const BUNDLED_ADDON_IDS = new Set<string>([
   'item_ngontay_vercel',
   'item_nghiengdau_vercel',
   'item_huongdan_giongontay_yt',
+  'item_huongdan_tungubietbay_yt',
+  'item_huongdan_vonghoakienthuc_yt',
+  'item_huongdan_vongquaykydieu_yt',
   'item_vongquaygoiten_vercel',
   'item_trochoilatmanhghep_vercel',
   'item_vonghoakienthuc_vercel',
+  'item_trochoikeotha_zeta_vercel',
+  'item_vongquaykydieu_psi_vercel',
 ]);
 const ALL_ZONES: ZoneType[] = [
   'virtual_spaces',
@@ -169,7 +175,6 @@ try {
     const restoredIds = [
       'item_vongquaygoiten_vercel',
       'item_trochoilatmanhghep_vercel',
-      'item_vonghoakienthuc_vercel',
     ];
     for (const rId of restoredIds) {
       removeIdFromLocalStorageSet(DELETED_ADDON_STORAGE_KEY, rId);
@@ -180,18 +185,79 @@ try {
   }
 } catch {}
 
-function isRemovedCatalogEntry(id: string, title?: string): boolean {
+const RESTORE_3APPS_MARKER = 'hoclieuso_restore_3apps_v5';
+try {
+  if (typeof localStorage !== 'undefined' && !localStorage.getItem(RESTORE_3APPS_MARKER)) {
+    const restoredThreeIds = [
+      'item_vonghoakienthuc_vercel',
+      'item_trochoikeotha_zeta_vercel',
+      'item_vongquaykydieu_psi_vercel',
+    ];
+    for (const aId of restoredThreeIds) {
+      removeIdFromLocalStorageSet(DELETED_ADDON_STORAGE_KEY, aId);
+      removeIdFromLocalStorageSet(SEEN_FS_ADDON_STORAGE_KEY, aId);
+      removeIdFromLocalStorageSet(PENDING_DELETES_STORAGE_KEY, aId);
+    }
+    localStorage.setItem(RESTORE_3APPS_MARKER, '1');
+  }
+} catch {}
+
+const RESTORE_QUENGOAI_MARKER = 'hoclieuso_restore_quengoai_v8';
+try {
+  if (typeof localStorage !== 'undefined' && !localStorage.getItem(RESTORE_QUENGOAI_MARKER)) {
+    const qId = 'item_lichsu_dialy4_bai10_quengoai_t1';
+    removeIdFromLocalStorageSet(DELETED_ADDON_STORAGE_KEY, qId);
+    removeIdFromLocalStorageSet(SEEN_FS_ADDON_STORAGE_KEY, qId);
+    removeIdFromLocalStorageSet(PENDING_DELETES_STORAGE_KEY, qId);
+    localStorage.setItem(RESTORE_QUENGOAI_MARKER, '1');
+  }
+} catch {}
+
+const RESTORE_DUXUAN_MARKER = 'hoclieuso_restore_duxuan_v8';
+try {
+  if (typeof localStorage !== 'undefined' && !localStorage.getItem(RESTORE_DUXUAN_MARKER)) {
+    const dId = 'item_lichsu_dialy4_bai10_duxuan_t2';
+    removeIdFromLocalStorageSet(DELETED_ADDON_STORAGE_KEY, dId);
+    removeIdFromLocalStorageSet(SEEN_FS_ADDON_STORAGE_KEY, dId);
+    removeIdFromLocalStorageSet(PENDING_DELETES_STORAGE_KEY, dId);
+    localStorage.setItem(RESTORE_DUXUAN_MARKER, '1');
+  }
+} catch {}
+
+function isRemovedCatalogEntry(
+  id: string,
+  title?: string,
+  description?: string,
+  embedCode?: string
+): boolean {
   if (REMOVED_ITEM_IDS.has(id)) return true;
-  const lowerTitle = String(title || '').trim().toLowerCase();
+  const haystack = `${title || ''} ${description || ''} ${embedCode || ''}`.trim().toLowerCase();
   if (
-    lowerTitle.includes('kéo co kiến thức') ||
-    lowerTitle.includes('kéo co - chinh phục') ||
-    lowerTitle.includes('chinh phục tri thức')
+    haystack.includes('kéo co kiến thức') ||
+    haystack.includes('kéo co - chinh phục') ||
+    haystack.includes('chinh phục tri thức') ||
+    haystack.includes('tạo video tương tác') ||
+    haystack.includes('9mdkwxqfrthn')
   ) {
     return true;
   }
   if (BUNDLED_ADDON_IDS.has(id)) return false;
   return false;
+}
+
+function findMatchingBundledAddon(
+  item: ContentItem,
+  bundledById: Map<string, ContentItem>
+): ContentItem | null {
+  const direct = bundledById.get(item.id);
+  if (direct) return direct;
+  if ((item.embedCode || '').includes('h_nh_tr_nh_kh_m_ph_v_th_m_qu_ngo_i_40e2a957.html')) {
+    return bundledById.get('item_lichsu_dialy4_bai10_quengoai_t1') || null;
+  }
+  if ((item.embedCode || '').includes('h_nh_tr_nh_du_xu_n_dc5246b1.html')) {
+    return bundledById.get('item_lichsu_dialy4_bai10_duxuan_t2') || null;
+  }
+  return null;
 }
 
 function shouldUpgradeBundledAddon(existing: ContentItem, candidate: ContentItem): boolean {
@@ -237,6 +303,18 @@ function shouldUpgradeBundledAddon(existing: ContentItem, candidate: ContentItem
     return true;
   }
   if (
+    candidate.id === 'item_lichsu_dialy4_bai10_quengoai_t1' &&
+    !exEmbed.includes('data-game-rev="v8-quengoai-original"')
+  ) {
+    return true;
+  }
+  if (
+    candidate.id === 'item_lichsu_dialy4_bai10_duxuan_t2' &&
+    !exEmbed.includes('data-game-rev="v8-duxuan-original"')
+  ) {
+    return true;
+  }
+  if (
     candidate.id === 'item_khoahoc4_bai1_tinhchatnuoc' &&
     !exEmbed.includes('th_nghi_m_m_ph_ng_khoa_h_c_4_n_c_v_cu_c_s_ng_7ea930fb.html')
   ) {
@@ -256,7 +334,25 @@ function shouldUpgradeBundledAddon(existing: ContentItem, candidate: ContentItem
   }
   if (
     candidate.id === 'item_vonghoakienthuc_vercel' &&
-    !exEmbed.includes('data-vonghoakienthuc-rev="v4-dynamic-vercel-live-sync"')
+    !exEmbed.includes('data-vonghoakienthuc-rev="v5-dynamic-vercel-live-sync"')
+  ) {
+    return true;
+  }
+  if (
+    candidate.id === 'item_trochoikeotha_zeta_vercel' &&
+    !exEmbed.includes('data-trochoikeotha-rev="v2-dynamic-vercel-live-sync"')
+  ) {
+    return true;
+  }
+  if (
+    candidate.id === 'item_vongquaykydieu_psi_vercel' &&
+    !exEmbed.includes('data-vongquaykydieu-rev="v1-dynamic-vercel-live-sync"')
+  ) {
+    return true;
+  }
+  if (
+    candidate.id === 'item_huongdan_tungubietbay_yt' &&
+    Boolean(existing.description || existing.instructions)
   ) {
     return true;
   }
@@ -352,7 +448,17 @@ function normalizeItem(raw: any, fallbackOrder = 0): ContentItem | null {
   if (!zone) return null;
 
   const title = String(raw.title || '').trim().slice(0, 300);
-  if (!title || isRemovedCatalogEntry(id, title)) return null;
+  if (
+    !title ||
+    isRemovedCatalogEntry(
+      id,
+      title,
+      typeof raw.description === 'string' ? raw.description : undefined,
+      typeof raw.embedCode === 'string' ? raw.embedCode : undefined
+    )
+  ) {
+    return null;
+  }
 
   const type = normalizeType(raw.type, zone);
   const now = Date.now();
@@ -465,12 +571,10 @@ function buildFirestoreUpdatePayload(
     embedCode: inlineEmbed,
     updatedAt: serverTimestamp(),
   };
-  if (item.description !== undefined) {
-    payload.description = item.description.slice(0, 5000);
-  }
-  if (item.instructions !== undefined) {
-    payload.instructions = item.instructions.slice(0, 5000);
-  }
+  payload.description =
+    item.description !== undefined ? item.description.slice(0, 5000) : '';
+  payload.instructions =
+    item.instructions !== undefined ? item.instructions.slice(0, 5000) : '';
   if (item.grade !== undefined) {
     payload.grade = item.grade.slice(0, 40);
   }
@@ -902,8 +1006,14 @@ class StorageService {
       }
     }
 
+    const bundledById = new Map(this.getBundledDefaultItems().map((b) => [b.id, b]));
     for (const pendingItem of pendingUpserts) {
       if (pendingDeletes.has(pendingItem.id)) continue;
+      const bundledMatch = findMatchingBundledAddon(pendingItem, bundledById);
+      if (bundledMatch && shouldUpgradeBundledAddon(pendingItem, bundledMatch)) {
+        this.clearItemPendingUpsert(pendingItem.id);
+        continue;
+      }
       const existing = byId.get(pendingItem.id);
       if (!existing || (pendingItem.updatedAt || 0) >= (existing.updatedAt || 0)) {
         byId.set(pendingItem.id, pendingItem);
@@ -1009,7 +1119,15 @@ class StorageService {
           )
         );
         for (const d of allSnap.docs) {
-          if (isRemovedCatalogEntry(d.id, String(d.data()?.title || ''))) {
+          const data = d.data();
+          if (
+            isRemovedCatalogEntry(
+              d.id,
+              String(data?.title || ''),
+              String(data?.description || ''),
+              String(data?.embedCode || '')
+            )
+          ) {
             await this.deleteItemFromFirestore(d.id).catch(() => {});
           }
         }
@@ -1064,6 +1182,22 @@ class StorageService {
         }
 
         if (alreadyInitialized) {
+          const bundledById = new Map(candidates.map((c) => [c.id, c]));
+          for (const [fsId, existingFsItem] of existingById.entries()) {
+            const matchedBundled = findMatchingBundledAddon(existingFsItem, bundledById);
+            if (
+              matchedBundled &&
+              fsId !== matchedBundled.id &&
+              shouldUpgradeBundledAddon(existingFsItem, matchedBundled)
+            ) {
+              await this.writeItemToFirestore({
+                ...matchedBundled,
+                id: fsId,
+                order: existingFsItem.order ?? matchedBundled.order,
+                createdAt: existingFsItem.createdAt ?? matchedBundled.createdAt,
+              });
+            }
+          }
           for (const item of candidates) {
             if (
               BUNDLED_ADDON_IDS.has(item.id) &&
@@ -1139,20 +1273,29 @@ class StorageService {
       const seenFsAddons = readIdSetFromLocalStorage(SEEN_FS_ADDON_STORAGE_KEY);
       const addonSource =
         serverItems !== null ? serverItems : this.getBundledDefaultItems();
+      const addonById = new Map(addonSource.map((a) => [a.id, a]));
       let hasNewPendingAddon = false;
+
+      for (let i = 0; i < merged.length; i++) {
+        const matched = findMatchingBundledAddon(merged[i], addonById);
+        if (matched && shouldUpgradeBundledAddon(merged[i], matched)) {
+          merged[i] =
+            merged[i].id === matched.id
+              ? matched
+              : {
+                  ...matched,
+                  id: merged[i].id,
+                  order: merged[i].order ?? matched.order,
+                  createdAt: merged[i].createdAt ?? matched.createdAt,
+                };
+          hasNewPendingAddon = true;
+        }
+      }
 
       for (const candidate of addonSource) {
         if (!BUNDLED_ADDON_IDS.has(candidate.id)) continue;
         const existingIdx = merged.findIndex((m) => m.id === candidate.id);
-        if (existingIdx >= 0) {
-          if (shouldUpgradeBundledAddon(merged[existingIdx], candidate)) {
-            merged[existingIdx] = candidate;
-            hasNewPendingAddon = true;
-          }
-        } else if (
-          !deletedAddons.has(candidate.id) &&
-          !seenFsAddons.has(candidate.id)
-        ) {
+        if (existingIdx < 0 && !deletedAddons.has(candidate.id) && !seenFsAddons.has(candidate.id)) {
           merged.push(candidate);
           existingIds.add(candidate.id);
           this.pendingAddonItems.set(candidate.id, candidate);
@@ -1195,6 +1338,23 @@ class StorageService {
       }
     }
     const deletedAddons = readIdSetFromLocalStorage(DELETED_ADDON_STORAGE_KEY);
+    const bundledById = new Map(bundledList.map((b) => [b.id, b]));
+    for (const [mId, mItem] of mergedMap.entries()) {
+      const matched = findMatchingBundledAddon(mItem, bundledById);
+      if (matched && shouldUpgradeBundledAddon(mItem, matched)) {
+        mergedMap.set(
+          mId,
+          mId === matched.id
+            ? matched
+            : {
+                ...matched,
+                id: mId,
+                order: mItem.order ?? matched.order,
+                createdAt: mItem.createdAt ?? matched.createdAt,
+              }
+        );
+      }
+    }
     for (const bundled of bundledList) {
       if (!BUNDLED_ADDON_IDS.has(bundled.id) || deletedAddons.has(bundled.id)) continue;
       const existing = mergedMap.get(bundled.id);
@@ -2030,9 +2190,17 @@ class StorageService {
 
           const bundledMap = new Map(this.getBundledDefaultItems().map((b) => [b.id, b]));
           for (let idx = 0; idx < items.length; idx++) {
-            const bundled = bundledMap.get(items[idx].id);
+            const bundled = findMatchingBundledAddon(items[idx], bundledMap);
             if (bundled && shouldUpgradeBundledAddon(items[idx], bundled)) {
-              items[idx] = bundled;
+              items[idx] =
+                items[idx].id === bundled.id
+                  ? bundled
+                  : {
+                      ...bundled,
+                      id: items[idx].id,
+                      order: items[idx].order ?? bundled.order,
+                      createdAt: items[idx].createdAt ?? bundled.createdAt,
+                    };
             }
           }
 

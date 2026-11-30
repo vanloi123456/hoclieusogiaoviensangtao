@@ -24,6 +24,15 @@
           "value": "camera=*, microphone=*, geolocation=()"
         }
       ]
+    },
+    {
+      "source": "/assets/aistudio/(.*\\.html)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
     }
   ],
   "rewrites": [
@@ -36,7 +45,7 @@
       "destination": "/api/sitemap"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|assets/|seed-).*)",
       "destination": "/index.html"
     }
   ]

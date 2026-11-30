@@ -10,6 +10,8 @@ export interface TtsSynthesisRequest {
   tone?: string;
   speed?: string;
   stylePrompt?: string;
+  style?: string;
+  fastMode?: boolean;
 }
 
 export interface TtsSynthesisSuccess {
@@ -234,11 +236,11 @@ export function getGeminiClient(): GoogleGenAI | null {
 }
 
 export function resolveUpstreamTtsEndpoint(req: any, pathSuffix: string): string | null {
+  const explicitUpstream = normalizeEnvSecret(process.env.TTS_UPSTREAM_URL).replace(/\/+$/, '');
   const candidates = [
     process.env.TTS_UPSTREAM_URL,
     process.env.AI_BACKEND_URL,
     process.env.BACKEND_API_URL,
-    process.env.APP_URL,
     process.env.VITE_API_ORIGIN,
   ];
   const currentHost = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '')
@@ -253,7 +255,14 @@ export function resolveUpstreamTtsEndpoint(req: any, pathSuffix: string): string
     try {
       const parsed = new URL(cleaned);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
-      if (currentHost && parsed.host.toLowerCase() === currentHost) {
+      const hostLower = parsed.host.toLowerCase();
+      if (currentHost && hostLower === currentHost) {
+        continue;
+      }
+      if (
+        cleaned !== explicitUpstream &&
+        (hostLower.endsWith('.run.app') || hostLower === 'aistudio.google.com')
+      ) {
         continue;
       }
       return `${parsed.origin}${pathSuffix}`;
@@ -405,7 +414,12 @@ function resolveSpeechParams(body: TtsSynthesisRequest): {
     speedDesc = ' Speak at a slightly brisk, energetic pace.';
   }
 
-  const customStyle = typeof body.stylePrompt === 'string' ? body.stylePrompt.trim() : '';
+  const customStyle =
+    typeof body.stylePrompt === 'string' && body.stylePrompt.trim()
+      ? body.stylePrompt.trim()
+      : typeof body.style === 'string'
+      ? body.style.trim()
+      : '';
   let styleInstruction = customStyle;
   if (!styleInstruction) {
     const persona = preset?.personaStyle ? `${preset.personaStyle}. ` : '';
@@ -499,7 +513,7 @@ function ensurePlayableAudio(base64Data: string, rawMimeType?: string): {
   return { audioBase64: base64Data, mimeType: rawMimeType || 'audio/wav' };
 }
 
-function splitVietnameseChunks(text: string, maxLen = 175): string[] {
+function splitVietnameseChunks(text: string, maxLen = 200): string[] {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (!clean) return [];
   if (clean.length <= maxLen) return [clean];
@@ -533,44 +547,57 @@ function splitVietnameseChunks(text: string, maxLen = 175): string[] {
   return chunks;
 }
 
+async function fetchSingleCloudMirror(url: string, timeoutMs = 1800): Promise<Buffer> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Referer: 'https://translate.google.com/',
+        Accept: 'audio/mpeg, audio/*;q=0.9, */*;q=0.5',
+      },
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const contentType = String(resp.headers.get('content-type') || '').toLowerCase();
+    if (
+      contentType &&
+      !contentType.includes('audio') &&
+      !contentType.includes('octet-stream')
+    ) {
+      throw new Error(`Non-audio content-type: ${contentType}`);
+    }
+    const buf = Buffer.from(await resp.arrayBuffer());
+    if (!isLikelyAudioBuffer(buf)) {
+      throw new Error('Invalid audio payload');
+    }
+    return buf;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 async function fetchCloudChunkWithMirrors(chunk: string, ttsspeed: string): Promise<Buffer | null> {
   const q = encodeURIComponent(chunk);
-  const candidates = [
-    `https://translate.google.com/translate_tts?ie=UTF-8&q=${q}&tl=vi&client=tw-ob&ttsspeed=${ttsspeed}`,
+  const primaryBatch = [
     `https://translate.googleapis.com/translate_tts?ie=UTF-8&q=${q}&tl=vi&client=gtx&ttsspeed=${ttsspeed}`,
-    `https://translate.google.com/translate_tts?ie=UTF-8&q=${q}&tl=vi&client=gtx&ttsspeed=${ttsspeed}`,
+    `https://translate.google.com/translate_tts?ie=UTF-8&q=${q}&tl=vi&client=tw-ob&ttsspeed=${ttsspeed}`,
+  ];
+  const secondaryBatch = [
+    `https://clients5.google.com/translate_tts?ie=UTF-8&q=${q}&tl=vi&client=dict-chrome-ex&ttsspeed=${ttsspeed}`,
     `https://translate.google.com.vn/translate_tts?ie=UTF-8&q=${q}&tl=vi&client=tw-ob&ttsspeed=${ttsspeed}`,
+    `https://translate.google.com/translate_tts?ie=UTF-8&q=${q}&tl=vi&client=gtx&ttsspeed=${ttsspeed}`,
   ];
 
-  for (const url of candidates) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2400);
+  for (const batch of [primaryBatch, secondaryBatch]) {
     try {
-      const resp = await fetch(url, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          Referer: 'https://translate.google.com/',
-          Accept: 'audio/mpeg, audio/*;q=0.9, */*;q=0.5',
-        },
-        signal: controller.signal,
-      });
-      if (!resp.ok) continue;
-      const contentType = String(resp.headers.get('content-type') || '').toLowerCase();
-      if (
-        contentType &&
-        !contentType.includes('audio') &&
-        !contentType.includes('octet-stream')
-      ) {
-        continue;
-      }
-      const buf = Buffer.from(await resp.arrayBuffer());
-      if (!isLikelyAudioBuffer(buf)) continue;
-      return buf;
+      return await Promise.any(batch.map((url) => fetchSingleCloudMirror(url, 1800)));
     } catch {
-      // Try next mirror
-    } finally {
-      clearTimeout(timeoutId);
+      // Try next mirror batch
     }
   }
   return null;
@@ -580,7 +607,7 @@ async function synthesizeViaCloudVietnameseTts(
   text: string,
   speed?: string
 ): Promise<{ audioBase64: string; mimeType: string } | null> {
-  const chunks = splitVietnameseChunks(text, 175).slice(0, 8);
+  const chunks = splitVietnameseChunks(text, 200).slice(0, 8);
   if (chunks.length === 0) return null;
 
   const ttsspeed = speed === 'slow' ? '0.85' : speed === 'fast' ? '1.15' : '1';
@@ -665,8 +692,17 @@ async function synthesizeViaGemini(
 }
 
 const ttsMemoryCache = new Map<string, { value: TtsSynthesisSuccess; cachedAt: number }>();
+const ttsInFlightRequests = new Map<string, Promise<TtsSynthesisResult>>();
 const TTS_CACHE_TTL_MS = 30 * 60 * 1000;
-const TTS_CACHE_MAX_ITEMS = 80;
+const TTS_CACHE_MAX_ITEMS = 100;
+let geminiQuotaCooldownUntil = 0;
+
+function isQuotaExhaustedError(err: any): boolean {
+  const status = Number(err?.status ?? err?.cause?.status ?? 0);
+  if (status === 429) return true;
+  const msg = String(err?.message || err || '').toUpperCase();
+  return msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('QUOTA');
+}
 
 function getCachedTts(key: string): TtsSynthesisSuccess | null {
   const entry = ttsMemoryCache.get(key);
@@ -709,36 +745,68 @@ export async function handleVietnameseTts(
     body.gender || '',
     body.tone || '',
     body.speed || '',
+    body.stylePrompt || body.style || '',
   ].join('::');
   const cached = getCachedTts(cacheKey);
   if (cached) {
     return cached;
   }
 
-  let geminiFailureDetail = '';
+  const existingInFlight = ttsInFlightRequests.get(cacheKey);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
 
-  // 1. Primary: Gemini AI TTS (when GEMINI_API_KEY is configured)
-  try {
-    const geminiAudio = await synthesizeViaGemini(text, prebuiltVoice, styleInstruction);
-    if (geminiAudio) {
+  const task = (async (): Promise<TtsSynthesisResult> => {
+    // 1. Primary: Fast & unlimited Cloud Vietnamese TTS (~180ms, avoids 10/day Gemini Free Tier quota 429 errors)
+    const cloudAudio = await synthesizeViaCloudVietnameseTts(text, body.speed);
+    if (cloudAudio) {
       const okRes: TtsSynthesisSuccess = {
         ok: true,
-        audioBase64: geminiAudio.audioBase64,
-        mimeType: geminiAudio.mimeType,
-        audioDataUrl: `data:${geminiAudio.mimeType};base64,${geminiAudio.audioBase64}`,
+        audioBase64: cloudAudio.audioBase64,
+        mimeType: cloudAudio.mimeType,
+        audioDataUrl: `data:${cloudAudio.mimeType};base64,${cloudAudio.audioBase64}`,
         voiceName: prebuiltVoice,
-        provider: 'gemini',
+        provider: 'cloud-vi-tts',
       };
       setCachedTts(cacheKey, okRes);
       return okRes;
     }
-  } catch (err: any) {
-    geminiFailureDetail = err instanceof Error ? err.message : String(err);
-    console.warn('Gemini TTS primary attempt failed, trying fallback:', geminiFailureDetail);
-  }
 
-  // 2. Secondary: Explicit upstream TTS backend proxy if configured
-  if (!getGeminiClient()) {
+    let geminiFailureDetail = '';
+
+    // 2. Secondary: Gemini AI TTS (when GEMINI_API_KEY is configured & not in 429 quota cooldown)
+    if (Date.now() >= geminiQuotaCooldownUntil) {
+      try {
+        const geminiAudio = await synthesizeViaGemini(
+          text,
+          prebuiltVoice,
+          styleInstruction,
+          body.fastMode ? 5200 : 6000
+        );
+        if (geminiAudio) {
+          const okRes: TtsSynthesisSuccess = {
+            ok: true,
+            audioBase64: geminiAudio.audioBase64,
+            mimeType: geminiAudio.mimeType,
+            audioDataUrl: `data:${geminiAudio.mimeType};base64,${geminiAudio.audioBase64}`,
+            voiceName: prebuiltVoice,
+            provider: 'gemini',
+          };
+          setCachedTts(cacheKey, okRes);
+          return okRes;
+        }
+      } catch (err: any) {
+        geminiFailureDetail = err instanceof Error ? err.message : String(err);
+        if (isQuotaExhaustedError(err)) {
+          geminiQuotaCooldownUntil = Date.now() + 15 * 60 * 1000;
+        } else {
+          console.warn('Gemini TTS fallback error:', geminiFailureDetail);
+        }
+      }
+    }
+
+    // 3. Tertiary: Explicit upstream TTS backend proxy if configured
     const upstreamEndpoint = resolveUpstreamTtsEndpoint(req, upstreamPath);
     if (upstreamEndpoint) {
       try {
@@ -751,7 +819,10 @@ export async function handleVietnameseTts(
           signal: controller.signal,
         });
         clearTimeout(timeoutId);
-        const upstreamData: any = await upstreamRes.json().catch(() => null);
+        const contentType = String(upstreamRes.headers.get('content-type') || '').toLowerCase();
+        const upstreamData: any = contentType.includes('json')
+          ? await upstreamRes.json().catch(() => null)
+          : null;
         if (upstreamRes.ok && upstreamData?.audioBase64) {
           const mime = upstreamData.mimeType || 'audio/wav';
           const okRes: TtsSynthesisSuccess = {
@@ -770,28 +841,18 @@ export async function handleVietnameseTts(
         console.warn('Upstream TTS proxy error:', proxyErr);
       }
     }
-  }
 
-  // 3. Universal Cloud Vietnamese TTS Fallback (works on Vercel without env key & across all browsers/devices)
-  const fallbackAudio = await synthesizeViaCloudVietnameseTts(text, body.speed);
-  if (fallbackAudio) {
-    const okRes: TtsSynthesisSuccess = {
-      ok: true,
-      audioBase64: fallbackAudio.audioBase64,
-      mimeType: fallbackAudio.mimeType,
-      audioDataUrl: `data:${fallbackAudio.mimeType};base64,${fallbackAudio.audioBase64}`,
-      voiceName: prebuiltVoice,
-      provider: 'cloud-vi-tts',
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'Không thể tạo giọng đọc AI Tiếng Việt lúc này. Vui lòng kiểm tra kết nối mạng hoặc cấu hình GEMINI_API_KEY trên máy chủ rồi thử lại.',
+      detail: geminiFailureDetail || undefined,
     };
-    setCachedTts(cacheKey, okRes);
-    return okRes;
-  }
+  })().finally(() => {
+    ttsInFlightRequests.delete(cacheKey);
+  });
 
-  return {
-    ok: false,
-    status: 503,
-    error:
-      'Không thể tạo giọng đọc AI Tiếng Việt lúc này. Vui lòng kiểm tra kết nối mạng hoặc cấu hình GEMINI_API_KEY trên máy chủ rồi thử lại.',
-    detail: geminiFailureDetail || undefined,
-  };
+  ttsInFlightRequests.set(cacheKey, task);
+  return task;
 }

@@ -100,17 +100,22 @@ const REMOVED_SERVER_ITEM_IDS = new Set([
   'item_tungubietbay_vercel',
   'item_keoco_kienthuc_restored',
   'item_lophocao3d_v2_gvsangtao',
+  'item_taovideotuongtac_gemini',
 ]);
 
 function isRemovedServerItem(item: any): boolean {
   if (!item || typeof item !== 'object') return true;
   const id = String(item.id || '').trim();
   if (REMOVED_SERVER_ITEM_IDS.has(id)) return true;
-  const lowerTitle = String(item.title || '').trim().toLowerCase();
+  const haystack = `${item.title || ''} ${item.description || ''} ${item.embedCode || ''}`
+    .trim()
+    .toLowerCase();
   return (
-    lowerTitle.includes('kéo co kiến thức') ||
-    lowerTitle.includes('kéo co - chinh phục') ||
-    lowerTitle.includes('chinh phục tri thức')
+    haystack.includes('kéo co kiến thức') ||
+    haystack.includes('kéo co - chinh phục') ||
+    haystack.includes('chinh phục tri thức') ||
+    haystack.includes('tạo video tương tác') ||
+    haystack.includes('9mdkwxqfrthn')
   );
 }
 
@@ -354,7 +359,15 @@ function firestoreDocUrl(collection: string, docId: string): string {
 }
 
 function firestoreCommitUrl(): string {
-  return `https://firestore.googleapis.com/v1/projects/${firebaseConfig!.projectId}/databases/${firebaseConfig!.firestoreDatabaseId}:commit`;
+  return `https://firestore.googleapis.com/v1/projects/${firebaseConfig!.projectId}/databases/${firebaseConfig!.firestoreDatabaseId}/documents:commit`;
+}
+
+async function formatFirestoreErrorResponse(resp: globalThis.Response): Promise<string> {
+  const raw = await resp.text().catch(() => '');
+  const trimmed = raw.trim();
+  if (!trimmed) return `HTTP ${resp.status}`;
+  if (trimmed.startsWith('<')) return `HTTP ${resp.status} (HTML error response)`;
+  return trimmed.slice(0, 500);
 }
 
 async function fetchFirestoreDoc(
@@ -478,7 +491,7 @@ async function syncFirestoreDailyResetIfDue(
       const refreshed = await fetchFirestoreDoc('users', targetUid, idToken);
       if (refreshed) return refreshed;
     } else if (commitResp) {
-      console.warn('Firestore 24h reset commit rejected:', await commitResp.text().catch(() => ''));
+      console.warn('Firestore 24h reset commit rejected:', await formatFirestoreErrorResponse(commitResp));
     }
   }
   return fsDoc;
@@ -1068,7 +1081,7 @@ async function startServer() {
             break;
           }
 
-          const errBody = commitResp ? await commitResp.text().catch(() => '') : 'network_error';
+          const errBody = commitResp ? await formatFirestoreErrorResponse(commitResp) : 'network_error';
           console.warn(`Firestore consume commit rejected (attempt ${attempt + 1}):`, errBody);
           if (commitResp?.status !== 409 && commitResp?.status !== 412) {
             break;
@@ -1187,7 +1200,7 @@ async function startServer() {
             if (commitRes.ok) {
               firestoreSynced = true;
             } else {
-              console.warn('Firestore admin top-up commit rejected:', await commitRes.text().catch(() => ''));
+              console.warn('Firestore admin top-up commit rejected:', await formatFirestoreErrorResponse(commitRes));
             }
           }
         } catch (fsErr) {
@@ -1574,9 +1587,19 @@ async function startServer() {
 
   app.get('/robots.txt', (req, res) => robotsHandler(req, res));
   app.get('/sitemap.xml', (req, res) => sitemapHandler(req, res));
+  app.get('/favicon.ico', (_req, res) => {
+    res.status(204).end();
+  });
 
   app.all('/api/*', (_req, res) => {
     res.status(404).json({ success: false, message: 'API endpoint not found' });
+  });
+
+  app.use('/assets/aistudio', (req, res, next) => {
+    if (req.path.toLowerCase().endsWith('.html')) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    }
+    next();
   });
 
   const httpServer = http.createServer(app);

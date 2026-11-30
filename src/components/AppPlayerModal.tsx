@@ -122,7 +122,7 @@ export const AppPlayerModal: React.FC<AppPlayerModalProps> = ({
   const sourceInfo = useMemo(() => classifyAppSource(item?.embedCode), [item?.embedCode]);
   const disableNewTab = useMemo(() => {
     if (!item) return false;
-    const titleLower = (item.title || '').toLowerCase();
+    const titleLower = (item.title || '').trim().toLowerCase();
     const urlLower = (sourceInfo.url || '').toLowerCase();
     return (
       item.id === 'item_lophocaophienban2_3d' ||
@@ -131,6 +131,8 @@ export const AppPlayerModal: React.FC<AppPlayerModalProps> = ({
       item.id === 'item_vongquaygoiten_vercel' ||
       item.id === 'item_trochoilatmanhghep_vercel' ||
       item.id === 'item_vonghoakienthuc_vercel' ||
+      item.id === 'item_trochoikeotha_zeta_vercel' ||
+      item.id === 'item_vongquaykydieu_psi_vercel' ||
       (titleLower.includes('lớp học ảo 3d') && titleLower.includes('phiên bản 2')) ||
       titleLower.includes('giơ ngón tay') ||
       titleLower.includes('trả lời bằng ngón tay') ||
@@ -139,12 +141,17 @@ export const AppPlayerModal: React.FC<AppPlayerModalProps> = ({
       titleLower.includes('trò chơi lật mảnh ghép') ||
       titleLower.includes('vòng hoa kiến thức') ||
       titleLower.includes('vòng quay kiến thức') ||
+      titleLower.startsWith('trò chơi kéo thả') ||
+      titleLower.includes('vòng quay kì diệu') ||
+      titleLower.includes('vòng quay kỳ diệu') ||
       urlLower.includes('lophocaophienban2.vercel.app') ||
       urlLower.includes('thuthachtraloibangngontay.vercel.app') ||
       urlLower.includes('nghiengdauchondapan.vercel.app') ||
       urlLower.includes('vongquaygoiten-liard.vercel.app') ||
       urlLower.includes('trochoilatmanhghep.vercel.app') ||
-      urlLower.includes('vonghoakienthuc.vercel.app')
+      urlLower.includes('vonghoakienthuc.vercel.app') ||
+      urlLower.includes('trochoikeotha-zeta.vercel.app') ||
+      urlLower.includes('vongquaykydieu-psi.vercel.app')
     );
   }, [item, sourceInfo.url]);
 

@@ -47,8 +47,170 @@ export const GamePlayerModal: React.FC<GamePlayerModalProps> = ({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const initialDataRef = useRef<Record<string, string>>({});
   const selfMutatedRef = useRef(false);
+  const bridgeAudioRef = useRef<HTMLAudioElement | null>(null);
+  const bridgeAudioCtxRef = useRef<AudioContext | null>(null);
+  const bridgeAudioSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const bridgePlayGenRef = useRef<number>(0);
 
   initialDataRef.current = initialAppData || {};
+
+  const stopBridgeAudio = () => {
+    bridgePlayGenRef.current += 1;
+    if (bridgeAudioSourceRef.current) {
+      try {
+        bridgeAudioSourceRef.current.stop(0);
+      } catch {}
+      bridgeAudioSourceRef.current = null;
+    }
+    if (bridgeAudioRef.current) {
+      try {
+        bridgeAudioRef.current.pause();
+        bridgeAudioRef.current.currentTime = 0;
+      } catch {}
+    }
+  };
+
+  const unlockBridgeAudio = () => {
+    try {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (Ctx) {
+        if (!bridgeAudioCtxRef.current || bridgeAudioCtxRef.current.state === 'closed') {
+          bridgeAudioCtxRef.current = new Ctx();
+        }
+        const ctx = bridgeAudioCtxRef.current;
+        if (ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+        const buf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(ctx.destination);
+        src.start(0);
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    unlockBridgeAudio();
+
+    const decodeDataUrl = (dataUrl: string): ArrayBuffer | null => {
+      const commaIdx = dataUrl.indexOf(',');
+      if (commaIdx === -1) return null;
+      const b64 = dataUrl.slice(commaIdx + 1);
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      return bytes.buffer;
+    };
+
+    const replyBridgeResult = (sourceWin: MessageEventSource | null, gen: unknown, ok: boolean) => {
+      try {
+        const targetWin =
+          (sourceWin as Window | null) || iframeRef.current?.contentWindow || null;
+        if (targetWin && typeof targetWin.postMessage === 'function') {
+          targetWin.postMessage({ type: 'HLS_TTS_PLAY_RESULT', gen, ok }, '*');
+        }
+      } catch {}
+    };
+
+    const handleTtsBridgeMessage = async (ev: MessageEvent) => {
+      const msg = ev.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (iframeRef.current?.contentWindow && ev.source !== iframeRef.current.contentWindow) {
+        return;
+      }
+
+      if (msg.type === 'HLS_STOP_TTS_AUDIO') {
+        stopBridgeAudio();
+        return;
+      }
+
+      if (msg.type === 'HLS_PLAY_TTS_AUDIO' && typeof msg.audioDataUrl === 'string') {
+        stopBridgeAudio();
+        const myGen = bridgePlayGenRef.current;
+
+        try {
+          const Ctx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (Ctx) {
+            if (!bridgeAudioCtxRef.current || bridgeAudioCtxRef.current.state === 'closed') {
+              bridgeAudioCtxRef.current = new Ctx();
+            }
+            const ctx = bridgeAudioCtxRef.current;
+            if (ctx.state !== 'running') {
+              await Promise.race([
+                ctx.resume().catch(() => {}),
+                new Promise((r) => setTimeout(r, 120)),
+              ]);
+            }
+            if (myGen !== bridgePlayGenRef.current) {
+              replyBridgeResult(ev.source, msg.gen, true);
+              return;
+            }
+            if (ctx.state === 'running') {
+              const ab = decodeDataUrl(msg.audioDataUrl);
+              if (ab) {
+                const decoded = await ctx.decodeAudioData(ab.slice(0));
+                if (myGen !== bridgePlayGenRef.current) {
+                  replyBridgeResult(ev.source, msg.gen, true);
+                  return;
+                }
+                const src = ctx.createBufferSource();
+                src.buffer = decoded;
+                src.connect(ctx.destination);
+                bridgeAudioSourceRef.current = src;
+                src.onended = () => {
+                  if (bridgeAudioSourceRef.current === src) {
+                    bridgeAudioSourceRef.current = null;
+                  }
+                };
+                src.start(0);
+                replyBridgeResult(ev.source, msg.gen, true);
+                return;
+              }
+            }
+          }
+        } catch {}
+
+        if (myGen !== bridgePlayGenRef.current) {
+          replyBridgeResult(ev.source, msg.gen, true);
+          return;
+        }
+
+        try {
+          if (!bridgeAudioRef.current) {
+            const el = new Audio();
+            el.preload = 'auto';
+            bridgeAudioRef.current = el;
+          }
+          const el = bridgeAudioRef.current;
+          el.muted = false;
+          el.volume = 1.0;
+          el.src = msg.audioDataUrl;
+          await el.play();
+          replyBridgeResult(ev.source, msg.gen, true);
+          return;
+        } catch {}
+
+        replyBridgeResult(ev.source, msg.gen, false);
+      }
+    };
+
+    window.addEventListener('message', handleTtsBridgeMessage);
+    window.addEventListener('pointerdown', unlockBridgeAudio, { capture: true, passive: true });
+    window.addEventListener('click', unlockBridgeAudio, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('message', handleTtsBridgeMessage);
+      window.removeEventListener('pointerdown', unlockBridgeAudio, { capture: true });
+      window.removeEventListener('click', unlockBridgeAudio, { capture: true });
+      stopBridgeAudio();
+    };
+  }, []);
 
   const pushLatestDataToIframe = (data?: Record<string, string>) => {
     if (!item || !teacherId || !data) return;
@@ -66,6 +228,7 @@ export const GamePlayerModal: React.FC<GamePlayerModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !document.fullscreenElement) {
+        stopBridgeAudio();
         onClose();
       }
     };
@@ -75,6 +238,7 @@ export const GamePlayerModal: React.FC<GamePlayerModalProps> = ({
 
   useEffect(() => {
     selfMutatedRef.current = false;
+    stopBridgeAudio();
   }, [item?.id, teacherId, refreshKey]);
 
   useEffect(() => {
@@ -122,8 +286,22 @@ export const GamePlayerModal: React.FC<GamePlayerModalProps> = ({
     return parseYouTubeUrl(item.embedCode);
   }, [sourceInfo.kind, item?.embedCode]);
 
+  const directLocalIframeUrl = useMemo(() => {
+    if (sourceInfo.kind !== 'iframe' || sourceInfo.iframeBlockedLikely || !sourceInfo.url) {
+      return null;
+    }
+    const trimmed = (item?.embedCode || '').trim();
+    const iframeCount = (trimmed.match(/<iframe\b/gi) || []).length;
+    if (iframeCount === 1 && /^\/assets\/[a-zA-Z0-9_/?=&.-]+$/i.test(sourceInfo.url)) {
+      return sourceInfo.url;
+    }
+    return null;
+  }, [sourceInfo.kind, sourceInfo.iframeBlockedLikely, sourceInfo.url, item?.embedCode]);
+
   const sandboxContent = useMemo(() => {
-    if (!item?.embedCode || sourceInfo.iframeBlockedLikely || youtubeEmbedUrl) return '';
+    if (!item?.embedCode || sourceInfo.iframeBlockedLikely || youtubeEmbedUrl || directLocalIframeUrl) {
+      return '';
+    }
     return generateSandboxHtml(
       item.embedCode,
       teacherId
@@ -143,6 +321,7 @@ export const GamePlayerModal: React.FC<GamePlayerModalProps> = ({
     userRole,
     sourceInfo.iframeBlockedLikely,
     youtubeEmbedUrl,
+    directLocalIframeUrl,
   ]);
 
   if (!item || !item.embedCode) return null;
@@ -157,6 +336,7 @@ export const GamePlayerModal: React.FC<GamePlayerModalProps> = ({
   };
 
   const handleRestart = () => {
+    stopBridgeAudio();
     setRefreshKey((k) => k + 1);
   };
 
@@ -269,7 +449,10 @@ export const GamePlayerModal: React.FC<GamePlayerModalProps> = ({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              stopBridgeAudio();
+              onClose();
+            }}
             className="p-2 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-white transition-colors cursor-pointer"
             title="Thoát trò chơi (Esc)"
           >
@@ -314,6 +497,20 @@ export const GamePlayerModal: React.FC<GamePlayerModalProps> = ({
               className="w-full h-full border-0 block"
             />
           </div>
+        ) : directLocalIframeUrl ? (
+          <div className="w-full h-full max-w-7xl bg-black rounded-2xl overflow-hidden shadow-2xl border border-sky-900/40 relative">
+            <iframe
+              ref={iframeRef}
+              key={`${item.id}_direct_${refreshKey}_${teacherId || 'guest'}`}
+              src={directLocalIframeUrl}
+              onLoad={() => pushLatestDataToIframe(initialDataRef.current)}
+              title={item.title}
+              referrerPolicy="strict-origin-when-cross-origin"
+              allow="accelerometer; autoplay; camera; clipboard-write; encrypted-media; gyroscope; microphone; picture-in-picture; fullscreen"
+              allowFullScreen
+              className="w-full h-full border-0 block"
+            />
+          </div>
         ) : (
           <div className="w-full h-full max-w-7xl bg-black rounded-2xl overflow-hidden shadow-2xl border border-sky-900/40 relative">
             <iframe
@@ -323,7 +520,7 @@ export const GamePlayerModal: React.FC<GamePlayerModalProps> = ({
               onLoad={() => pushLatestDataToIframe(initialDataRef.current)}
               title={item.title}
               referrerPolicy="strict-origin-when-cross-origin"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation allow-autoplay allow-downloads allow-modals"
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation allow-downloads allow-modals"
               allow="accelerometer; autoplay; camera; clipboard-write; encrypted-media; gyroscope; microphone; picture-in-picture; fullscreen"
               className="w-full h-full border-0 block"
             />

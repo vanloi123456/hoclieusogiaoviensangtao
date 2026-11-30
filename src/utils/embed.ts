@@ -68,7 +68,7 @@ function tryNormalizeExternalUrl(raw: string): string | null {
   const withProtocol =
     /^https?:\/\//i.test(trimmed)
       ? trimmed
-      : /^(?:[a-z0-9-]+\.)+(?:vercel\.app|run\.app|google\.com|ai\.studio|youtu\.be|youtube\.com|netlify\.app|github\.io)(?:[/:?#].*)?$/i.test(
+      : /^(?:[a-z0-9-]+\.)+(?:vercel\.app|run\.app|google\.com|gemini\.google|ai\.studio|youtu\.be|youtube\.com|netlify\.app|github\.io)(?:[/:?#].*)?$/i.test(
           trimmed
         )
       ? `https://${trimmed}`
@@ -91,6 +91,8 @@ export function isIframeBlockedHost(hostname: string): boolean {
   return (
     host === 'gemini.google.com' ||
     host.endsWith('.gemini.google.com') ||
+    host === 'gemini.google' ||
+    host.endsWith('.gemini.google') ||
     host === 'g.co' ||
     host === 'aistudio.google.com' ||
     host === 'ai.studio' ||
@@ -102,6 +104,18 @@ function isLikelyHtmlCode(raw: string): boolean {
   return /<(?:!doctype|html|head|body|div|canvas|script|style|svg|section|main|article|h[1-6]|p|table|form|button)\b/i.test(
     raw
   );
+}
+
+function normalizeBundledGameAssetUrl(urlStr: string): string {
+  return urlStr
+    .replace(
+      /h_nh_tr_nh_kh_m_ph_v_th_m_qu_ngo_i_40e2a957\.html(?:\?v=\d+)?/i,
+      'h_nh_tr_nh_kh_m_ph_v_th_m_qu_ngo_i_40e2a957.html?v=8'
+    )
+    .replace(
+      /h_nh_tr_nh_du_xu_n_dc5246b1\.html(?:\?v=\d+)?/i,
+      'h_nh_tr_nh_du_xu_n_dc5246b1.html?v=8'
+    );
 }
 
 export function classifyAppSource(input?: string): AppSourceInfo {
@@ -123,7 +137,7 @@ export function classifyAppSource(input?: string): AppSourceInfo {
 
   const iframeMatch = raw.match(/<iframe\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/i);
   if (iframeMatch) {
-    const iframeSrc = iframeMatch[1];
+    const iframeSrc = normalizeBundledGameAssetUrl(iframeMatch[1]);
     try {
       const host = new URL(iframeSrc).hostname;
       return {
@@ -154,7 +168,13 @@ export function classifyAppSource(input?: string): AppSourceInfo {
   if (normalizedUrl) {
     try {
       const host = new URL(normalizedUrl).hostname.toLowerCase();
-      if (host === 'gemini.google.com' || host.endsWith('.gemini.google.com') || host === 'g.co') {
+      if (
+        host === 'gemini.google.com' ||
+        host.endsWith('.gemini.google.com') ||
+        host === 'gemini.google' ||
+        host.endsWith('.gemini.google') ||
+        host === 'g.co'
+      ) {
         return {
           kind: 'gemini',
           label: 'Google Gemini',
@@ -305,11 +325,12 @@ export function validateAndFormatEmbed(input: string): EmbedValidationResult {
   // Check if it's an iframe tag
   const iframeMatch = raw.match(/<iframe\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/i);
   if (iframeMatch) {
+    const normalizedSrc = normalizeBundledGameAssetUrl(iframeMatch[1]);
     return {
       isValid: true,
       type: 'iframe',
       srcDoc: raw,
-      srcUrl: iframeMatch[1],
+      srcUrl: normalizedSrc,
     };
   }
 
