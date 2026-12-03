@@ -45,6 +45,10 @@
       "destination": "/api/sitemap"
     },
     {
+      "source": "/api/licenses/(.*)",
+      "destination": "/api/licenses?route=$1"
+    },
+    {
       "source": "/((?!api/|assets/|seed-).*)",
       "destination": "/index.html"
     }

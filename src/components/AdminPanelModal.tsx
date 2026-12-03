@@ -23,6 +23,8 @@ import {
   PlayCircle,
   Box,
   Save,
+  KeyRound,
+  CalendarClock,
 } from 'lucide-react';
 import { authService } from '../services/auth';
 import { storageService } from '../services/storage';
@@ -35,20 +37,31 @@ import {
   DAILY_FREE_CREDITS,
   CREDIT_COST_STANDARD_ACCESS,
   MAX_CUSTOM_CREDIT_COST,
+  MIN_CUSTOM_LICENSE_MONTHS,
+  MAX_CUSTOM_LICENSE_MONTHS,
   getItemCreditCost,
+  getItemLicenseMonths,
+  normalizeLicenseMonths,
 } from '../types';
 import { processImageFile } from '../utils/image';
+import { AdminLicenseManagerTab } from './AdminLicenseManagerTab';
 
 interface AdminPanelModalProps {
   isOpen: boolean;
   onClose: () => void;
   onLogout: () => void;
-  initialTab?: 'teachers' | 'pricing' | 'branding';
+  initialTab?: 'teachers' | 'licenses' | 'pricing' | 'branding';
   isCloudConnected?: boolean;
   branding: SiteBranding;
   onUpdateBranding: (branding: SiteBranding) => void;
   managementItems?: ContentItem[];
   onUpdateItemCreditCost?: (item: ContentItem, nextCost: number) => Promise<void>;
+  onUpdateItemSettings?: (
+    item: ContentItem,
+    nextCost: number,
+    nextLicenseMonths?: number
+  ) => Promise<void>;
+  onUpdateItemLicenseMonths?: (item: ContentItem, nextMonths?: number) => Promise<void>;
   contentCounts: {
     virtualSpaces: number;
     apps: number;
@@ -84,9 +97,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   onUpdateBranding,
   managementItems = [],
   onUpdateItemCreditCost,
+  onUpdateItemSettings,
+  onUpdateItemLicenseMonths,
   contentCounts,
 }) => {
-  const [activeTab, setActiveTab] = useState<'teachers' | 'pricing' | 'branding'>(
+  const [activeTab, setActiveTab] = useState<'teachers' | 'licenses' | 'pricing' | 'branding'>(
     initialTab
   );
   const [teachers, setTeachers] = useState<UserAccount[]>(() => authService.getTeachers());
@@ -105,8 +120,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [customCreditsInput, setCustomCreditsInput] = useState<number>(20);
   const [isSubmittingCustom, setIsSubmittingCustom] = useState(false);
 
-  // Per-utility-app pricing draft state
+  // Per-utility-app pricing & duration draft state
   const [priceDrafts, setPriceDrafts] = useState<Record<string, number>>({});
+  const [monthsDrafts, setMonthsDrafts] = useState<Record<string, string>>({});
   const [savingPriceId, setSavingPriceId] = useState<string | null>(null);
 
   const getErrorText = (err: unknown, fallback: string): string => {
@@ -194,10 +210,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const nextDrafts: Record<string, number> = {};
+    const nextMonthsDrafts: Record<string, string> = {};
     for (const item of managementItems) {
       nextDrafts[item.id] = getItemCreditCost(item);
+      const m = getItemLicenseMonths(item);
+      nextMonthsDrafts[item.id] = m !== undefined ? String(m) : '';
     }
     setPriceDrafts(nextDrafts);
+    setMonthsDrafts(nextMonthsDrafts);
   }, [isOpen, managementItems]);
 
   // File input refs for uploading avatars
@@ -338,7 +358,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-sky-200 overflow-hidden my-6 flex flex-col max-h-[90vh]"
+        className={`w-full ${
+          activeTab === 'licenses' ? 'max-w-6xl' : 'max-w-4xl'
+        } bg-white rounded-3xl shadow-2xl border border-sky-200 overflow-hidden my-6 flex flex-col max-h-[90vh] transition-all`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
       >
@@ -392,7 +414,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             }`}
           >
             <Users className="w-4 h-4" />
-            <span>Tài khoản & Tín dụng ({teachers.length})</span>
+            <span>Tài khoản &amp; Tín dụng ({teachers.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('licenses')}
+            className={`flex items-center gap-2 pb-3 px-3 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
+              activeTab === 'licenses'
+                ? 'border-amber-600 text-amber-800'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <KeyRound className="w-4 h-4" />
+            <span>Quản lý mã kích hoạt</span>
           </button>
 
           <button
@@ -405,7 +440,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             }`}
           >
             <FolderKanban className="w-4 h-4" />
-            <span>Giá Ứng dụng Tiện ích ({managementItems.length})</span>
+            <span>Giá &amp; Thời hạn Tiện ích ({managementItems.length})</span>
           </button>
 
           <button
@@ -727,7 +762,18 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           </div>
         )}
 
-        {/* TAB 2: PER-APP PRICING FOR ỨNG DỤNG TIỆN ÍCH */}
+        {/* TAB: QUẢN LÝ MÃ KÍCH HOẠT */}
+        {activeTab === 'licenses' && (
+          <AdminLicenseManagerTab
+            managementItems={managementItems}
+            isFirebaseConnected={isFirebaseConnected}
+            onConnectGoogleAdmin={handleConnectGoogleAdmin}
+            isConnectingGoogle={isConnectingGoogle}
+            onUpdateItemLicenseMonths={onUpdateItemLicenseMonths}
+          />
+        )}
+
+        {/* TAB 2: PER-APP PRICING & LICENSE DURATION FOR ỨNG DỤNG TIỆN ÍCH */}
         {activeTab === 'pricing' && (
           <div className="flex-1 overflow-y-auto p-6 space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
@@ -747,7 +793,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200">
                 <p className="font-bold text-amber-950 mb-1">Ứng dụng Tiện ích</p>
                 <p className="text-amber-900 leading-relaxed">
-                  Mỗi ứng dụng có <strong>cài đặt giá tín dụng AI riêng</strong> (0 = miễn phí).
+                  Mỗi ứng dụng có <strong>giá tín dụng AI riêng</strong> (0 = miễn phí) và{' '}
+                  <strong>thời hạn mã theo tháng tùy chỉnh</strong> (không cố định 12 tháng).
                 </p>
               </div>
             </div>
@@ -755,10 +802,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900 font-display">
-                  Cài đặt giá từng Ứng dụng Tiện ích ({managementItems.length})
+                  Cài đặt giá &amp; thời hạn từng Ứng dụng Tiện ích ({managementItems.length})
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Thiết lập số tín dụng AI bị trừ khi giáo viên mở từng ứng dụng tiện ích.
+                  Thiết lập số tín dụng AI và thời hạn sử dụng theo tháng (1–120 tháng hoặc tùy chọn) riêng cho từng ứng dụng.
                 </p>
               </div>
             </div>
@@ -777,36 +824,113 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <div className="space-y-3">
                 {managementItems.map((item) => {
                   const currentCost = getItemCreditCost(item);
+                  const currentMonths = getItemLicenseMonths(item);
+                  const currentMonthsStr = currentMonths !== undefined ? String(currentMonths) : '';
                   const draftCost =
                     priceDrafts[item.id] !== undefined ? priceDrafts[item.id] : currentCost;
-                  const isDirty = draftCost !== currentCost;
+                  const draftMonthsStr =
+                    monthsDrafts[item.id] !== undefined ? monthsDrafts[item.id] : currentMonthsStr;
+                  const isDirty =
+                    draftCost !== currentCost || draftMonthsStr.trim() !== currentMonthsStr;
                   const isSaving = savingPriceId === item.id;
 
                   return (
                     <div
                       key={item.id}
-                      className="p-4 rounded-2xl border border-amber-200/80 bg-white shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                      className="p-4 rounded-2xl border border-amber-200/80 bg-white shadow-xs space-y-3"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-sm text-slate-900 truncate">
-                            {item.title}
-                          </span>
-                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-                            {currentCost === 0
-                              ? 'Hiện tại: Miễn phí'
-                              : `Hiện tại: ${currentCost} tín dụng AI`}
-                          </span>
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-sm text-slate-900 truncate">
+                              {item.title}
+                            </span>
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+                              {currentCost === 0
+                                ? 'Hiện tại: Miễn phí'
+                                : `Hiện tại: ${currentCost} tín dụng AI`}
+                            </span>
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 inline-flex items-center gap-1">
+                              <CalendarClock className="w-3 h-3 text-sky-600" />
+                              <span>
+                                {currentMonths !== undefined
+                                  ? `Thời hạn: ${currentMonths} tháng`
+                                  : 'Thời hạn: Tùy chọn'}
+                              </span>
+                            </span>
+                          </div>
+                          {item.description && (
+                            <p className="text-xs text-slate-500 line-clamp-1 mt-0.5">
+                              {item.description}
+                            </p>
+                          )}
                         </div>
-                        {item.description && (
-                          <p className="text-xs text-slate-500 line-clamp-1 mt-0.5">
-                            {item.description}
-                          </p>
-                        )}
+
+                        <button
+                          type="button"
+                          disabled={
+                            (!onUpdateItemSettings && !onUpdateItemCreditCost) ||
+                            isSaving ||
+                            !isDirty
+                          }
+                          onClick={async () => {
+                            const trimmedM = draftMonthsStr.trim();
+                            let nextMonths: number | undefined;
+                            if (trimmedM !== '') {
+                              const parsedM = Number(trimmedM);
+                              if (
+                                !Number.isInteger(parsedM) ||
+                                parsedM < MIN_CUSTOM_LICENSE_MONTHS ||
+                                parsedM > MAX_CUSTOM_LICENSE_MONTHS
+                              ) {
+                                showNotice(
+                                  `Thời hạn theo tháng của "${item.title}" phải là số nguyên từ ${MIN_CUSTOM_LICENSE_MONTHS} đến ${MAX_CUSTOM_LICENSE_MONTHS} tháng (hoặc chọn Tùy chọn).`,
+                                  'error'
+                                );
+                                return;
+                              }
+                              nextMonths = normalizeLicenseMonths(parsedM);
+                            }
+
+                            setSavingPriceId(item.id);
+                            try {
+                              if (onUpdateItemSettings) {
+                                await onUpdateItemSettings(item, draftCost, nextMonths);
+                              } else if (onUpdateItemCreditCost) {
+                                await onUpdateItemCreditCost(item, draftCost);
+                              }
+                              showNotice(
+                                `Đã lưu cài đặt cho "${item.title}": ${
+                                  draftCost === 0 ? 'Miễn phí' : `${draftCost} tín dụng AI`
+                                } · ${
+                                  nextMonths !== undefined
+                                    ? `${nextMonths} tháng`
+                                    : 'Thời hạn tùy chọn'
+                                }`
+                              );
+                            } catch (err) {
+                              showNotice(
+                                getErrorText(
+                                  err,
+                                  'Không thể lưu cài đặt ứng dụng. Vui lòng kiểm tra kết nối và thử lại.'
+                                ),
+                                'error'
+                              );
+                            } finally {
+                              setSavingPriceId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-45 text-white text-xs font-bold transition-colors cursor-pointer self-start lg:self-auto shrink-0"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>{isSaving ? 'Đang lưu...' : 'Lưu cài đặt'}</span>
+                        </button>
                       </div>
 
-                      <div className="flex items-center gap-2 flex-wrap shrink-0">
-                        <div className="flex items-center gap-1">
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2 border-t border-slate-100 text-xs">
+                        {/* Credit cost control */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-slate-700 mr-1">Tín dụng AI:</span>
                           {[0, 2, 4, 5, 10].map((preset) => (
                             <button
                               key={preset}
@@ -823,9 +947,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                               {preset === 0 ? '0' : preset}
                             </button>
                           ))}
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
                           <input
                             type="number"
                             min={0}
@@ -841,38 +962,59 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                   : 0,
                               }));
                             }}
-                            className="w-24 px-2.5 py-1.5 text-xs font-mono font-bold rounded-xl border border-amber-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+                            className="w-20 px-2.5 py-1 text-xs font-mono font-bold rounded-lg border border-amber-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+                            aria-label={`Tín dụng AI cho ${item.title}`}
                           />
+                        </div>
+
+                        {/* Monthly license duration control */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-slate-700 mr-1">Thời hạn (tháng):</span>
                           <button
                             type="button"
-                            disabled={!onUpdateItemCreditCost || isSaving || !isDirty}
-                            onClick={async () => {
-                              if (!onUpdateItemCreditCost) return;
-                              setSavingPriceId(item.id);
-                              try {
-                                await onUpdateItemCreditCost(item, draftCost);
-                                showNotice(
-                                  `Đã lưu giá cho "${item.title}": ${
-                                    draftCost === 0 ? 'Miễn phí' : `${draftCost} tín dụng AI`
-                                  }`
-                                );
-                              } catch (err) {
-                                showNotice(
-                                  getErrorText(
-                                    err,
-                                    'Không thể lưu giá ứng dụng. Vui lòng kiểm tra kết nối và thử lại.'
-                                  ),
-                                  'error'
-                                );
-                              } finally {
-                                setSavingPriceId(null);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-45 text-white text-xs font-bold transition-colors cursor-pointer"
+                            onClick={() =>
+                              setMonthsDrafts((prev) => ({ ...prev, [item.id]: '' }))
+                            }
+                            className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                              draftMonthsStr.trim() === ''
+                                ? 'bg-amber-600 text-white border-amber-700'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-amber-50'
+                            }`}
                           >
-                            <Save className="w-3.5 h-3.5" />
-                            <span>{isSaving ? 'Đang lưu...' : 'Lưu giá'}</span>
+                            Tùy chọn
                           </button>
+                          {[1, 3, 6, 12, 24].map((m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() =>
+                                setMonthsDrafts((prev) => ({ ...prev, [item.id]: String(m) }))
+                              }
+                              className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                                draftMonthsStr.trim() === String(m)
+                                  ? 'bg-sky-600 text-white border-sky-700'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50'
+                              }`}
+                            >
+                              {m}t
+                            </button>
+                          ))}
+                          <input
+                            type="number"
+                            min={MIN_CUSTOM_LICENSE_MONTHS}
+                            max={MAX_CUSTOM_LICENSE_MONTHS}
+                            step={1}
+                            placeholder="Tùy ý"
+                            value={draftMonthsStr}
+                            onChange={(e) =>
+                              setMonthsDrafts((prev) => ({
+                                ...prev,
+                                [item.id]: e.target.value,
+                              }))
+                            }
+                            className="w-20 px-2.5 py-1 text-xs font-mono font-bold rounded-lg border border-sky-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-sky-500"
+                            aria-label={`Số tháng cho ${item.title}`}
+                          />
                         </div>
                       </div>
                     </div>

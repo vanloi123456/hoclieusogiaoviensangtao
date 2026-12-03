@@ -16,6 +16,7 @@ import {
   CloudOff,
   Box,
   Coins,
+  CalendarClock,
 } from 'lucide-react';
 import {
   ContentItem,
@@ -23,6 +24,9 @@ import {
   ZoneType,
   CREDIT_COST_STANDARD_ACCESS,
   MAX_CUSTOM_CREDIT_COST,
+  MIN_CUSTOM_LICENSE_MONTHS,
+  MAX_CUSTOM_LICENSE_MONTHS,
+  normalizeLicenseMonths,
 } from '../types';
 import {
   classifyAppSource,
@@ -37,6 +41,8 @@ interface AddEditContentModalProps {
   defaultZone: ZoneType;
   editingItem: ContentItem | null;
   isCloudConnected?: boolean;
+  isSyncingCloud?: boolean;
+  onConnectCloud?: () => Promise<void> | void;
   onSave: (item: Partial<ContentItem>) => Promise<void>;
   onClose: () => void;
 }
@@ -46,6 +52,8 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
   defaultZone,
   editingItem,
   isCloudConnected = false,
+  isSyncingCloud = false,
+  onConnectCloud,
   onSave,
   onClose,
 }) => {
@@ -54,6 +62,7 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
   const [description, setDescription] = useState('');
   const [embedCode, setEmbedCode] = useState('');
   const [creditCost, setCreditCost] = useState<number>(CREDIT_COST_STANDARD_ACCESS);
+  const [defaultLicenseMonthsInput, setDefaultLicenseMonthsInput] = useState<string>('');
 
   // UI states
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -77,14 +86,18 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
           ? 0
           : CREDIT_COST_STANDARD_ACCESS
       );
+      const savedMonths =
+        editingItem.zone === 'management'
+          ? normalizeLicenseMonths(editingItem.defaultLicenseMonths)
+          : undefined;
+      setDefaultLicenseMonthsInput(savedMonths !== undefined ? String(savedMonths) : '');
     } else {
-      const allowedNewZone: ZoneType =
-        defaultZone === 'management' || defaultZone === 'guides' ? defaultZone : 'guides';
-      setZone(allowedNewZone);
+      setZone(defaultZone || 'apps');
       setTitle('');
       setDescription('');
       setEmbedCode('');
-      setCreditCost(allowedNewZone === 'management' ? CREDIT_COST_STANDARD_ACCESS : 0);
+      setCreditCost(defaultZone === 'management' ? 0 : CREDIT_COST_STANDARD_ACCESS);
+      setDefaultLicenseMonthsInput('');
     }
     setEmbedValidation({ isValid: true });
     setFormError(null);
@@ -117,11 +130,7 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
     e.preventDefault();
     setFormError(null);
 
-    if (!editingItem) {
-      setFormError('Chức năng thêm mới nội dung hiện đang được tắt.');
-      return;
-    }
-
+    let parsedLicenseMonths: number | undefined;
     if (zone === 'management') {
       if (
         !Number.isFinite(creditCost) ||
@@ -130,6 +139,22 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
       ) {
         setFormError('Giá tín dụng AI của ứng dụng phải nằm trong khoảng 0 - 100.000.');
         return;
+      }
+
+      const trimmedMonths = defaultLicenseMonthsInput.trim();
+      if (trimmedMonths !== '') {
+        const rawMonths = Number(trimmedMonths);
+        if (
+          !Number.isInteger(rawMonths) ||
+          rawMonths < MIN_CUSTOM_LICENSE_MONTHS ||
+          rawMonths > MAX_CUSTOM_LICENSE_MONTHS
+        ) {
+          setFormError(
+            `Thời hạn theo tháng phải là số nguyên từ ${MIN_CUSTOM_LICENSE_MONTHS} đến ${MAX_CUSTOM_LICENSE_MONTHS} tháng (hoặc để trống để tùy chọn khi cấp mã).`
+          );
+          return;
+        }
+        parsedLicenseMonths = rawMonths;
       }
     }
 
@@ -176,6 +201,7 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
           zone === 'management'
             ? Math.max(0, Math.min(MAX_CUSTOM_CREDIT_COST, Math.floor(creditCost)))
             : undefined,
+        defaultLicenseMonths: zone === 'management' ? parsedLicenseMonths : undefined,
       });
       onClose();
     } catch (err: any) {
@@ -253,15 +279,11 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               <button
                 type="button"
-                disabled={!editingItem}
-                onClick={() => editingItem && setZone('virtual_spaces')}
-                title={!editingItem ? 'Chức năng thêm mới tại khu vực này đang tạm tắt' : undefined}
-                className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all ${
-                  !editingItem
-                    ? 'bg-slate-100 text-slate-400 border-slate-200 opacity-60 cursor-not-allowed'
-                    : zone === 'virtual_spaces'
-                    ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs cursor-pointer'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 cursor-pointer'
+                onClick={() => setZone('virtual_spaces')}
+                className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  zone === 'virtual_spaces'
+                    ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
                 <Box className="w-4 h-4 shrink-0" />
@@ -270,15 +292,11 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
 
               <button
                 type="button"
-                disabled={!editingItem}
-                onClick={() => editingItem && setZone('apps')}
-                title={!editingItem ? 'Chức năng thêm mới tại khu vực này đang tạm tắt' : undefined}
-                className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all ${
-                  !editingItem
-                    ? 'bg-slate-100 text-slate-400 border-slate-200 opacity-60 cursor-not-allowed'
-                    : zone === 'apps'
-                    ? 'bg-sky-600 text-white border-sky-700 shadow-xs cursor-pointer'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 cursor-pointer'
+                onClick={() => setZone('apps')}
+                className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  zone === 'apps'
+                    ? 'bg-sky-600 text-white border-sky-700 shadow-xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
                 <Cpu className="w-4 h-4 shrink-0" />
@@ -287,15 +305,11 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
 
               <button
                 type="button"
-                disabled={!editingItem}
-                onClick={() => editingItem && setZone('games')}
-                title={!editingItem ? 'Chức năng thêm mới tại khu vực này đang tạm tắt' : undefined}
-                className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all ${
-                  !editingItem
-                    ? 'bg-slate-100 text-slate-400 border-slate-200 opacity-60 cursor-not-allowed'
-                    : zone === 'games'
-                    ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs cursor-pointer'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 cursor-pointer'
+                onClick={() => setZone('games')}
+                className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  zone === 'games'
+                    ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
                 <Gamepad2 className="w-4 h-4 shrink-0" />
@@ -304,15 +318,11 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
 
               <button
                 type="button"
-                disabled={!editingItem}
-                onClick={() => editingItem && setZone('simulations')}
-                title={!editingItem ? 'Chức năng thêm mới tại khu vực này đang tạm tắt' : undefined}
-                className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all ${
-                  !editingItem
-                    ? 'bg-slate-100 text-slate-400 border-slate-200 opacity-60 cursor-not-allowed'
-                    : zone === 'simulations'
-                    ? 'bg-teal-600 text-white border-teal-700 shadow-xs cursor-pointer'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 cursor-pointer'
+                onClick={() => setZone('simulations')}
+                className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  zone === 'simulations'
+                    ? 'bg-teal-600 text-white border-teal-700 shadow-xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
                 <FlaskConical className="w-4 h-4 shrink-0" />
@@ -321,18 +331,14 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
 
               <button
                 type="button"
-                disabled={!editingItem}
                 onClick={() => {
-                  if (!editingItem) return;
                   setZone('management');
+                  if (!editingItem) setCreditCost(0);
                 }}
-                title={!editingItem ? 'Chức năng thêm mới tại khu vực này đang tạm tắt' : undefined}
-                className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all ${
-                  !editingItem
-                    ? 'bg-slate-100 text-slate-400 border-slate-200 opacity-60 cursor-not-allowed'
-                    : zone === 'management'
-                    ? 'bg-amber-600 text-white border-amber-700 shadow-xs cursor-pointer'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 cursor-pointer'
+                className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  zone === 'management'
+                    ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
                 <FolderKanban className="w-4 h-4 shrink-0" />
@@ -341,15 +347,11 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
 
               <button
                 type="button"
-                disabled={!editingItem}
-                onClick={() => editingItem && setZone('guides')}
-                title={!editingItem ? 'Chức năng thêm mới tại khu vực này đang tạm tắt' : undefined}
-                className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all ${
-                  !editingItem
-                    ? 'bg-slate-100 text-slate-400 border-slate-200 opacity-60 cursor-not-allowed'
-                    : zone === 'guides'
-                    ? 'bg-rose-600 text-white border-rose-700 shadow-xs cursor-pointer'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 cursor-pointer'
+                onClick={() => setZone('guides')}
+                className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  zone === 'guides'
+                    ? 'bg-rose-600 text-white border-rose-700 shadow-xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
                 <PlayCircle className="w-4 h-4 shrink-0" />
@@ -446,6 +448,65 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
               <p className="text-[11px] text-amber-900/80 leading-relaxed">
                 Mỗi ứng dụng trong khu vực <strong>Ứng dụng Tiện ích</strong> có mức giá tín dụng AI riêng khi giáo viên truy cập (đặt <strong>0</strong> để miễn phí).
               </p>
+
+              {/* Custom monthly license duration per utility app */}
+              <div className="pt-3 mt-1 border-t border-amber-200/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-amber-950 uppercase tracking-wider">
+                    <CalendarClock className="w-4 h-4 text-amber-600" />
+                    <span>Cài đặt thời hạn mã kích hoạt (Theo tháng)</span>
+                  </label>
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-amber-200 text-amber-800">
+                    {defaultLicenseMonthsInput.trim()
+                      ? `Mỗi mã: ${defaultLicenseMonthsInput.trim()} tháng`
+                      : 'Tùy chọn khi tạo mã (không cố định 12 tháng)'}
+                  </span>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <input
+                    type="number"
+                    min={MIN_CUSTOM_LICENSE_MONTHS}
+                    max={MAX_CUSTOM_LICENSE_MONTHS}
+                    step={1}
+                    placeholder="Tùy ý (1–120)"
+                    value={defaultLicenseMonthsInput}
+                    onChange={(e) => setDefaultLicenseMonthsInput(e.target.value)}
+                    className="w-full sm:w-40 px-3.5 py-2 rounded-xl border border-amber-300 bg-white text-slate-900 text-sm font-mono font-bold focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+                  />
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setDefaultLicenseMonthsInput('')}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                        defaultLicenseMonthsInput.trim() === ''
+                          ? 'bg-amber-600 text-white border-amber-700'
+                          : 'bg-white text-amber-900 border-amber-200 hover:bg-amber-100'
+                      }`}
+                    >
+                      Tùy chọn
+                    </button>
+                    {[1, 2, 3, 6, 9, 12, 24].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setDefaultLicenseMonthsInput(String(m))}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                          defaultLicenseMonthsInput.trim() === String(m)
+                            ? 'bg-sky-600 text-white border-sky-700'
+                            : 'bg-white text-amber-900 border-amber-200 hover:bg-amber-100'
+                        }`}
+                      >
+                        {m} tháng
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-amber-900/80 leading-relaxed">
+                  Tùy chỉnh số tháng áp dụng riêng cho ứng dụng này (từ 1 đến 120 tháng) hoặc chọn <strong>Tùy chọn</strong> để tự nhập số tháng bất kỳ mỗi lần tạo mã.
+                </p>
+              </div>
             </div>
           )}
 
@@ -571,25 +632,37 @@ export const AddEditContentModal: React.FC<AddEditContentModalProps> = ({
 
           {/* Cloud persistence indicator */}
           <div
-            className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-[11px] font-medium ${
+            className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-[11px] font-medium ${
               isCloudConnected
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                 : 'bg-amber-50 border-amber-200 text-amber-900'
             }`}
           >
             {isCloudConnected ? (
-              <>
+              <div className="flex items-center gap-2">
                 <Cloud className="w-4 h-4 shrink-0 text-emerald-600" />
                 <span>
-                  Đang kết nối Đám mây — nội dung &amp; mã nhúng sẽ được lưu vĩnh viễn, xem được trên mọi máy tính và trình duyệt.
+                  Đang kết nối Đám mây — nội dung &amp; mã nhúng sẽ được tự động lưu vĩnh viễn lên Cloud Firestore cho mọi máy tính, mọi trình duyệt và khi deploy lên Vercel.
                 </span>
-              </>
+              </div>
             ) : (
               <>
-                <CloudOff className="w-4 h-4 shrink-0 text-amber-600" />
-                <span>
-                  Đang ở chế độ Quản trị cục bộ — nội dung sẽ lưu vào hàng đợi và cần nhấn &ldquo;Kết nối Google Đám mây&rdquo; ở thanh trên cùng để đồng bộ sang mọi máy tính, trình duyệt khác.
-                </span>
+                <div className="flex items-start gap-2">
+                  <CloudOff className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                  <span>
+                    Chưa kết nối Google Đám mây — nội dung mới chỉ lưu tạm trên máy này. Hãy kết nối Google Quản trị để tự động đồng bộ vĩnh viễn lên Cloud Firestore.
+                  </span>
+                </div>
+                {onConnectCloud && (
+                  <button
+                    type="button"
+                    onClick={onConnectCloud}
+                    disabled={isSyncingCloud || isSubmitting}
+                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold shadow-2xs transition-colors cursor-pointer shrink-0 disabled:opacity-60"
+                  >
+                    {isSyncingCloud ? 'Đang kết nối...' : 'Kết nối Google Đám mây'}
+                  </button>
+                )}
               </>
             )}
           </div>

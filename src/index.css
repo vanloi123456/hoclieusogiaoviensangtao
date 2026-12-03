@@ -79,3 +79,150 @@
     radial-gradient(circle at 1px 1px, rgba(14, 116, 144, 0.06) 1px, transparent 0);
   background-size: 100% 100%, 100% 100%, 100% 100%, 28px 28px;
 }
+
+/* Smart "MỚI" Badge - multi-color smooth shifting gradient, glossy shimmer & radiant glow */
+@keyframes newBadgeRainbowShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes newBadgeFloatGlow {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.72),
+      inset 0 -2px 4px rgba(15, 23, 42, 0.18),
+      0 4px 14px rgba(236, 72, 153, 0.48),
+      0 0 20px rgba(59, 130, 246, 0.42);
+    filter: brightness(1) saturate(1.06);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.065);
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.85),
+      inset 0 -2px 4px rgba(15, 23, 42, 0.14),
+      0 7px 24px rgba(249, 115, 22, 0.68),
+      0 0 32px rgba(139, 92, 246, 0.65),
+      0 0 0 3px rgba(255, 255, 255, 0.34);
+    filter: brightness(1.12) saturate(1.16);
+  }
+}
+
+@keyframes newBadgeShimmer {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.85;
+  }
+  48% {
+    transform: translateX(220%) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(220%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes newBadgeStarTwinkle {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+    filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.9));
+  }
+  50% {
+    opacity: 0.78;
+    transform: scale(1.22) rotate(18deg);
+    filter: drop-shadow(0 0 9px rgba(254, 240, 138, 1));
+  }
+}
+
+@keyframes newBadgeTextGlow {
+  0%,
+  100% {
+    text-shadow:
+      0 1.5px 3px rgba(15, 23, 42, 0.68),
+      0 0 8px rgba(255, 255, 255, 0.35);
+  }
+  50% {
+    text-shadow:
+      0 1.5px 3px rgba(15, 23, 42, 0.68),
+      0 0 14px rgba(255, 255, 255, 0.85);
+  }
+}
+
+.new-content-badge {
+  background-image: linear-gradient(
+    115deg,
+    #ef4444 0%,
+    #f97316 16%,
+    #f59e0b 32%,
+    #ec4899 48%,
+    #8b5cf6 66%,
+    #06b6d4 82%,
+    #2563eb 92%,
+    #ef4444 100%
+  );
+  background-size: 320% 320%;
+  animation:
+    newBadgeRainbowShift 4s ease-in-out infinite,
+    newBadgeFloatGlow 2.5s ease-in-out infinite;
+  will-change: transform, background-position;
+}
+
+.new-content-badge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.68) 50%,
+    transparent 100%
+  );
+  animation: newBadgeShimmer 2.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.new-content-badge-star {
+  animation: newBadgeStarTwinkle 2s ease-in-out infinite;
+}
+
+.new-content-badge-label {
+  animation: newBadgeTextGlow 2.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-content-badge,
+  .new-content-badge::after,
+  .new-content-badge-star,
+  .new-content-badge-label {
+    animation: none !important;
+    transform: none !important;
+    filter: none !important;
+    opacity: 1 !important;
+  }
+  .new-content-badge::after {
+    display: none !important;
+  }
+  .new-content-badge {
+    background-position: 35% 50%;
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.72),
+      0 3px 10px rgba(124, 58, 237, 0.36),
+      0 0 12px rgba(37, 99, 235, 0.28);
+  }
+}
+

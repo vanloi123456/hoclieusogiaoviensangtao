@@ -32,7 +32,7 @@ interface ControlDeckProps {
   onOpenMobileMenu?: () => void;
   onOpenAuth: () => void;
   onOpenAdminPanel: () => void;
-  onOpenAdminPanelTab?: (tab: 'teachers' | 'pricing' | 'branding') => void;
+  onOpenAdminPanelTab?: (tab: 'teachers' | 'licenses' | 'pricing' | 'branding') => void;
   onOpenContactAdmin: () => void;
   onLogout: () => void;
   selectedItem: ContentItem | null;
@@ -111,6 +111,16 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                 className="ml-1 px-2.5 py-0.5 bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-bold rounded-md transition-colors cursor-pointer"
               >
                 Quản lý Tài khoản
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenAdminPanelTab ? onOpenAdminPanelTab('licenses') : onOpenAdminPanel()
+                }
+                className="px-2.5 py-0.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold rounded-md transition-colors cursor-pointer"
+                title="Quản lý mã kích hoạt và gia hạn Ứng dụng Tiện ích"
+              >
+                Mã kích hoạt
               </button>
               <button
                 type="button"

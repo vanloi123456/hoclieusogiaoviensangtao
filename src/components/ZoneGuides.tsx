@@ -7,18 +7,24 @@ import {
   Camera,
   RotateCcw,
   Sparkles,
+  Plus,
 } from 'lucide-react';
 import { ContentItem, UserRole, UserAccount } from '../types';
 import { processImageFile } from '../utils/image';
+import { isItemLatestNew } from '../utils/latestContent';
+import { NewContentBadge } from './NewContentBadge';
 
 interface ZoneGuidesProps {
   items: ContentItem[];
   role: UserRole;
   currentUser?: UserAccount | null;
+  latestNewContentId?: string | null;
+  latestNewContentIds?: ReadonlySet<string> | string[] | string | null;
   avatarUrl?: string;
   onUploadAvatar?: (dataUrl: string) => void;
   onRemoveAvatar?: () => void;
   onSelectZone?: () => void;
+  onAddGuide?: () => void;
   onEditItem: (item: ContentItem) => void;
   onDeleteItem: (item: ContentItem) => void;
   onViewGuide?: (item: ContentItem) => void;
@@ -28,10 +34,13 @@ interface ZoneGuidesProps {
 export const ZoneGuides: React.FC<ZoneGuidesProps> = ({
   items,
   role,
+  latestNewContentId,
+  latestNewContentIds,
   avatarUrl,
   onUploadAvatar,
   onRemoveAvatar,
   onSelectZone,
+  onAddGuide,
   onEditItem,
   onDeleteItem,
   onLaunchGuide,
@@ -126,6 +135,17 @@ export const ZoneGuides: React.FC<ZoneGuidesProps> = ({
             {/* Admin dedicated avatar toolbar */}
             {isAdmin && (
               <div className="flex items-center gap-2 flex-wrap mt-2">
+                {onAddGuide && (
+                  <button
+                    type="button"
+                    onClick={onAddGuide}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                    title="Thêm video hoặc tài liệu hướng dẫn mới"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Thêm hướng dẫn</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -170,16 +190,22 @@ export const ZoneGuides: React.FC<ZoneGuidesProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {items.map((item) => (
+          {items.map((item) => {
+            const showNewBadge = isItemLatestNew(
+              item.id,
+              latestNewContentIds ?? latestNewContentId
+            );
+            return (
             <div
               key={item.id}
-              className="group bg-white/95 backdrop-blur-sm rounded-2xl border border-rose-100/90 hover:border-rose-300 shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col"
+              className="relative group bg-white/95 backdrop-blur-sm rounded-2xl border border-rose-100/90 hover:border-rose-300 shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col"
             >
               {/* Hình nền trang trí thẻ Hướng dẫn (không hiển thị màn hình chính) */}
               <div
                 onClick={() => onLaunchGuide(item)}
                 className="relative h-36 bg-gradient-to-br from-rose-600 via-pink-600 to-orange-500 overflow-hidden cursor-pointer flex items-center justify-center p-4"
               >
+                {showNewBadge && <NewContentBadge variant="inset" />}
                 <div
                   aria-hidden="true"
                   className="absolute inset-0 opacity-20"
@@ -268,7 +294,8 @@ export const ZoneGuides: React.FC<ZoneGuidesProps> = ({
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

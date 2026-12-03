@@ -130,6 +130,10 @@
           "type": "integer",
           "description": "Giá truy cập riêng tính bằng tín dụng AI cho từng ứng dụng trong Ứng dụng Tiện ích (0 = miễn phí)"
         },
+        "defaultLicenseMonths": {
+          "type": "integer",
+          "description": "Số tháng kích hoạt tùy chỉnh (1 đến 120 tháng) cho từng ứng dụng trong Ứng dụng Tiện ích"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -237,6 +241,45 @@
         }
       },
       "required": ["entries", "updatedAt"]
+    },
+    "LatestNewContentSetting": {
+      "title": "LatestNewContentSetting",
+      "description": "Lưu trữ duy nhất ID và thông tin của nội dung mới được thêm gần nhất trên toàn hệ thống để hiển thị nhãn MỚI đồng bộ đa thiết bị",
+      "type": "object",
+      "properties": {
+        "latestNewContentId": {
+          "type": "string",
+          "description": "Mã định danh duy nhất của nội dung mới nhất",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "latestNewContentType": {
+          "type": "string",
+          "description": "Loại nội dung mới nhất",
+          "maxLength": 64
+        },
+        "latestNewContentZone": {
+          "type": "string",
+          "description": "Khu vực chứa nội dung mới nhất",
+          "maxLength": 64
+        },
+        "latestNewContentCreatedAt": {
+          "type": "integer",
+          "description": "Thời điểm tạo nội dung mới nhất (epoch ms)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Thời điểm cập nhật trạng thái nhãn MỚI"
+        }
+      },
+      "required": [
+        "latestNewContentId",
+        "latestNewContentType",
+        "latestNewContentZone",
+        "latestNewContentCreatedAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -274,7 +317,7 @@
       "schema": {
         "$ref": "#/entities/SiteBrandingSetting"
       },
-      "description": "Lưu hình đại diện khu vực (branding), trạng thái khởi tạo danh mục (catalog) và tài khoản (accounts)"
+      "description": "Lưu hình đại diện khu vực (branding), trạng thái khởi tạo danh mục (catalog), tài khoản (accounts) và thông tin nội dung mới nhất toàn hệ thống (latest_content)"
     }
   }
 }

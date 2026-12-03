@@ -16,6 +16,7 @@ import confetti from 'canvas-confetti';
 import { ContentItem, UserRole } from '../types';
 import { classifyAppSource, generateSandboxHtml, parseYouTubeUrl } from '../utils/embed';
 import { ZONE_ROUTES } from '../utils/routing';
+import { ProtectedAppGate } from './LicenseGuardModals';
 
 interface AppPlayerModalProps {
   item: ContentItem | null;
@@ -133,6 +134,12 @@ export const AppPlayerModal: React.FC<AppPlayerModalProps> = ({
       item.id === 'item_vonghoakienthuc_vercel' ||
       item.id === 'item_trochoikeotha_zeta_vercel' ||
       item.id === 'item_vongquaykydieu_psi_vercel' ||
+      item.id === 'item_thadieutritue_vercel' ||
+      item.id === 'item_taosachlattrangdientu_vercel' ||
+      item.id === 'item_trochoicauca_vercel' ||
+      item.id === 'item_duavitgoiten_vercel' ||
+      item.id === 'item_vongxoaytritue_vercel' ||
+      item.id === 'item_vuotchuongngaivattimkhobau_vercel' ||
       (titleLower.includes('lớp học ảo 3d') && titleLower.includes('phiên bản 2')) ||
       titleLower.includes('giơ ngón tay') ||
       titleLower.includes('trả lời bằng ngón tay') ||
@@ -144,6 +151,13 @@ export const AppPlayerModal: React.FC<AppPlayerModalProps> = ({
       titleLower.startsWith('trò chơi kéo thả') ||
       titleLower.includes('vòng quay kì diệu') ||
       titleLower.includes('vòng quay kỳ diệu') ||
+      titleLower.includes('thả diều trí tuệ') ||
+      titleLower.includes('trò chơi câu cá') ||
+      titleLower.includes('tạo sách lật trang') ||
+      titleLower.includes('đua vịt gọi tên') ||
+      titleLower.includes('vòng xoay trí tuệ') ||
+      titleLower.includes('tìm kho báu tri thức') ||
+      titleLower.includes('vượt chướng ngại vật') ||
       urlLower.includes('lophocaophienban2.vercel.app') ||
       urlLower.includes('thuthachtraloibangngontay.vercel.app') ||
       urlLower.includes('nghiengdauchondapan.vercel.app') ||
@@ -151,7 +165,13 @@ export const AppPlayerModal: React.FC<AppPlayerModalProps> = ({
       urlLower.includes('trochoilatmanhghep.vercel.app') ||
       urlLower.includes('vonghoakienthuc.vercel.app') ||
       urlLower.includes('trochoikeotha-zeta.vercel.app') ||
-      urlLower.includes('vongquaykydieu-psi.vercel.app')
+      urlLower.includes('vongquaykydieu-psi.vercel.app') ||
+      urlLower.includes('thadieutritue.vercel.app') ||
+      urlLower.includes('taosachlattrangdientu.vercel.app') ||
+      urlLower.includes('trochoicauca.vercel.app') ||
+      urlLower.includes('duavitgoiten-black.vercel.app') ||
+      urlLower.includes('vongxoaytritue.vercel.app') ||
+      urlLower.includes('vuotchuongngaivattimkhobau.vercel.app')
     );
   }, [item, sourceInfo.url]);
 
@@ -333,66 +353,68 @@ export const AppPlayerModal: React.FC<AppPlayerModalProps> = ({
 
       {/* Embedded Safe Application Canvas or External Link Launcher */}
       <div className="flex-1 w-full h-full relative bg-slate-900 overflow-hidden flex items-center justify-center p-2 sm:p-4">
-        {sourceInfo.iframeBlockedLikely && sourceInfo.url ? (
-          <div className="w-full max-w-xl bg-slate-950/90 border border-sky-500/30 rounded-3xl p-8 text-center text-white shadow-2xl space-y-5">
-            <div className="w-16 h-16 mx-auto rounded-2xl bg-sky-500/20 border border-sky-400/40 text-sky-300 flex items-center justify-center">
-              <ExternalLink className="w-8 h-8" />
-            </div>
-            <div className="space-y-2">
-              <span className="inline-block px-3 py-1 rounded-full text-xs font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30">
-                {sourceInfo.label}
-              </span>
-              <h3 className="text-xl font-bold font-display text-white">
-                {item.title}
-              </h3>
-              {item.description && (
-                <p className="text-sm text-slate-300 leading-relaxed">
-                  {item.description}
+        <ProtectedAppGate item={item} userRole={userRole} onClose={onClose}>
+          {sourceInfo.iframeBlockedLikely && sourceInfo.url ? (
+            <div className="w-full max-w-xl bg-slate-950/90 border border-sky-500/30 rounded-3xl p-8 text-center text-white shadow-2xl space-y-5">
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-sky-500/20 border border-sky-400/40 text-sky-300 flex items-center justify-center">
+                <ExternalLink className="w-8 h-8" />
+              </div>
+              <div className="space-y-2">
+                <span className="inline-block px-3 py-1 rounded-full text-xs font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30">
+                  {sourceInfo.label}
+                </span>
+                <h3 className="text-xl font-bold font-display text-white">
+                  {item.title}
+                </h3>
+                {item.description && (
+                  <p className="text-sm text-slate-300 leading-relaxed">
+                    {item.description}
+                  </p>
+                )}
+                <p className="text-xs text-slate-400 leading-relaxed pt-1">
+                  Nền tảng {sourceInfo.label} không cho phép nhúng trực tiếp vào khung trình duyệt bên ngoài vì lý do bảo mật tài khoản Google. Vui lòng nhấn nút bên dưới để mở và trải nghiệm ứng dụng đầy đủ trong tab mới.
                 </p>
-              )}
-              <p className="text-xs text-slate-400 leading-relaxed pt-1">
-                Nền tảng {sourceInfo.label} không cho phép nhúng trực tiếp vào khung trình duyệt bên ngoài vì lý do bảo mật tài khoản Google. Vui lòng nhấn nút bên dưới để mở và trải nghiệm ứng dụng đầy đủ trong tab mới.
-              </p>
+              </div>
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+                <a
+                  href={sourceInfo.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-sm shadow-lg shadow-sky-500/25 transition-all"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  <span>Mở ứng dụng trên {sourceInfo.label}</span>
+                </a>
+              </div>
             </div>
-            <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-              <a
-                href={sourceInfo.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-sm shadow-lg shadow-sky-500/25 transition-all"
-              >
-                <ExternalLink className="w-4 h-4" />
-                <span>Mở ứng dụng trên {sourceInfo.label}</span>
-              </a>
+          ) : youtubeEmbedUrl ? (
+            <div className="w-full h-full max-w-7xl bg-black rounded-2xl overflow-hidden shadow-2xl border border-sky-900/40 relative">
+              <iframe
+                key={`${item.id}_yt_${refreshKey}`}
+                src={youtubeEmbedUrl}
+                title={item.title}
+                referrerPolicy="strict-origin-when-cross-origin"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                allowFullScreen
+                className="w-full h-full border-0 block"
+              />
             </div>
-          </div>
-        ) : youtubeEmbedUrl ? (
-          <div className="w-full h-full max-w-7xl bg-black rounded-2xl overflow-hidden shadow-2xl border border-sky-900/40 relative">
-            <iframe
-              key={`${item.id}_yt_${refreshKey}`}
-              src={youtubeEmbedUrl}
-              title={item.title}
-              referrerPolicy="strict-origin-when-cross-origin"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-              allowFullScreen
-              className="w-full h-full border-0 block"
-            />
-          </div>
-        ) : (
-          <div className="w-full h-full max-w-7xl bg-white rounded-2xl overflow-hidden shadow-2xl border border-sky-900/40 relative">
-            <iframe
-              ref={iframeRef}
-              key={`${item.id}_${refreshKey}_${teacherId || 'guest'}`}
-              srcDoc={sandboxContent}
-              onLoad={() => pushLatestDataToIframe(initialDataRef.current)}
-              title={item.title}
-              referrerPolicy="strict-origin-when-cross-origin"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation allow-autoplay allow-downloads allow-modals"
-              allow="accelerometer; autoplay; camera; clipboard-write; encrypted-media; gyroscope; microphone; picture-in-picture; fullscreen"
-              className="w-full h-full border-0 block"
-            />
-          </div>
-        )}
+          ) : (
+            <div className="w-full h-full max-w-7xl bg-white rounded-2xl overflow-hidden shadow-2xl border border-sky-900/40 relative">
+              <iframe
+                ref={iframeRef}
+                key={`${item.id}_${refreshKey}_${teacherId || 'guest'}`}
+                srcDoc={sandboxContent}
+                onLoad={() => pushLatestDataToIframe(initialDataRef.current)}
+                title={item.title}
+                referrerPolicy="strict-origin-when-cross-origin"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation allow-autoplay allow-downloads allow-modals"
+                allow="accelerometer; autoplay; camera; clipboard-write; encrypted-media; gyroscope; microphone; picture-in-picture; fullscreen"
+                className="w-full h-full border-0 block"
+              />
+            </div>
+          )}
+        </ProtectedAppGate>
       </div>
     </div>
   );

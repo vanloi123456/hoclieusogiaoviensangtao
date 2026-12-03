@@ -3,6 +3,8 @@ import { GoogleGenAI } from '@google/genai';
 export interface TtsSynthesisRequest {
   text?: string;
   names?: string[] | string;
+  segments?: Array<string | { text?: string }>;
+  pauseMs?: number;
   region?: string;
   voiceId?: string;
   voiceName?: string;
@@ -347,6 +349,17 @@ function formatNamesSpeechText(namesInput: string[] | string | undefined): strin
   return '';
 }
 
+function formatSegmentsSpeechText(
+  segmentsInput: Array<string | { text?: string }> | undefined
+): string {
+  if (!Array.isArray(segmentsInput) || segmentsInput.length === 0) return '';
+  const cleaned = segmentsInput
+    .map((seg) => (typeof seg === 'string' ? seg : seg && typeof seg.text === 'string' ? seg.text : ''))
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  return cleaned.join('. ');
+}
+
 function resolveSpeechParams(body: TtsSynthesisRequest): {
   text: string;
   prebuiltVoice: GeminiVoice;
@@ -354,7 +367,8 @@ function resolveSpeechParams(body: TtsSynthesisRequest): {
 } {
   const rawText = typeof body.text === 'string' ? body.text.trim() : '';
   const namesText = formatNamesSpeechText(body.names);
-  const text = (rawText || namesText).replace(/\s+/g, ' ').trim().slice(0, 900);
+  const segmentsText = formatSegmentsSpeechText(body.segments);
+  const text = (rawText || namesText || segmentsText).replace(/\s+/g, ' ').trim().slice(0, 900);
 
   const requestedVoiceName = typeof body.voiceName === 'string' ? body.voiceName.trim() : '';
   const mappedLegacy = LEGACY_VOICE_MAP[requestedVoiceName] || requestedVoiceName;

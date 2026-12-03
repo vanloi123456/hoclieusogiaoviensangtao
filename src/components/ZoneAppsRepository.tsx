@@ -14,11 +14,15 @@ import {
 } from 'lucide-react';
 import { ContentItem, UserRole, UserAccount } from '../types';
 import { processImageFile } from '../utils/image';
+import { isItemLatestNew } from '../utils/latestContent';
+import { NewContentBadge } from './NewContentBadge';
 
 interface ZoneAppsRepositoryProps {
   items: ContentItem[];
   role: UserRole;
   currentUser: UserAccount | null;
+  latestNewContentId?: string | null;
+  latestNewContentIds?: ReadonlySet<string> | string[] | string | null;
   avatarUrl?: string;
   onUploadAvatar?: (dataUrl: string) => void;
   onRemoveAvatar?: () => void;
@@ -45,7 +49,14 @@ function getAppIconConfig(title: string): {
       borderClass: 'border-sky-200',
     };
   }
-  if (lower.includes('từ ngữ') || lower.includes('trò chơi')) {
+  if (
+    lower.includes('từ ngữ') ||
+    lower.includes('trò chơi') ||
+    lower.includes('đua vịt') ||
+    lower.includes('vòng xoay') ||
+    lower.includes('kho báu') ||
+    lower.includes('chướng ngại vật')
+  ) {
     return {
       Icon: Gamepad2,
       bgClass: 'from-indigo-50 to-violet-100',
@@ -80,6 +91,8 @@ function getAppIconConfig(title: string): {
 export const ZoneAppsRepository: React.FC<ZoneAppsRepositoryProps> = ({
   items,
   role,
+  latestNewContentId,
+  latestNewContentIds,
   avatarUrl,
   onUploadAvatar,
   onRemoveAvatar,
@@ -247,11 +260,16 @@ export const ZoneAppsRepository: React.FC<ZoneAppsRepositoryProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {items.map((item) => {
             const { Icon, bgClass, textClass, borderClass } = getAppIconConfig(item.title);
+            const showNewBadge = isItemLatestNew(
+              item.id,
+              latestNewContentIds ?? latestNewContentId
+            );
             return (
               <div
                 key={item.id}
-                className="group bg-white/95 backdrop-blur-sm rounded-2xl border border-sky-100/90 hover:border-sky-300 shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all p-5 flex flex-col justify-between gap-4"
+                className="relative group bg-white/95 backdrop-blur-sm rounded-2xl border border-sky-100/90 hover:border-sky-300 shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all p-5 flex flex-col justify-between gap-4"
               >
+                {showNewBadge && <NewContentBadge variant="floating" />}
                 {/* Top: Representative Icon & Title/Description */}
                 <div className="space-y-3.5">
                   <div className="flex items-start gap-3">

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ContentItem, UserRole } from '../types';
 import { classifyAppSource, generateSandboxHtml, parseYouTubeUrl } from '../utils/embed';
+import { ProtectedAppGate } from './LicenseGuardModals';
 
 interface ContentViewModalProps {
   item: ContentItem | null;
@@ -54,6 +55,12 @@ export const ContentViewModal: React.FC<ContentViewModalProps> = ({
       item.id === 'item_vonghoakienthuc_vercel' ||
       item.id === 'item_trochoikeotha_zeta_vercel' ||
       item.id === 'item_vongquaykydieu_psi_vercel' ||
+      item.id === 'item_thadieutritue_vercel' ||
+      item.id === 'item_taosachlattrangdientu_vercel' ||
+      item.id === 'item_trochoicauca_vercel' ||
+      item.id === 'item_duavitgoiten_vercel' ||
+      item.id === 'item_vongxoaytritue_vercel' ||
+      item.id === 'item_vuotchuongngaivattimkhobau_vercel' ||
       (titleLower.includes('lớp học ảo 3d') && titleLower.includes('phiên bản 2')) ||
       titleLower.includes('giơ ngón tay') ||
       titleLower.includes('trả lời bằng ngón tay') ||
@@ -65,6 +72,13 @@ export const ContentViewModal: React.FC<ContentViewModalProps> = ({
       titleLower.startsWith('trò chơi kéo thả') ||
       titleLower.includes('vòng quay kì diệu') ||
       titleLower.includes('vòng quay kỳ diệu') ||
+      titleLower.includes('thả diều trí tuệ') ||
+      titleLower.includes('trò chơi câu cá') ||
+      titleLower.includes('tạo sách lật trang') ||
+      titleLower.includes('đua vịt gọi tên') ||
+      titleLower.includes('vòng xoay trí tuệ') ||
+      titleLower.includes('tìm kho báu tri thức') ||
+      titleLower.includes('vượt chướng ngại vật') ||
       urlLower.includes('lophocaophienban2.vercel.app') ||
       urlLower.includes('thuthachtraloibangngontay.vercel.app') ||
       urlLower.includes('nghiengdauchondapan.vercel.app') ||
@@ -72,7 +86,13 @@ export const ContentViewModal: React.FC<ContentViewModalProps> = ({
       urlLower.includes('trochoilatmanhghep.vercel.app') ||
       urlLower.includes('vonghoakienthuc.vercel.app') ||
       urlLower.includes('trochoikeotha-zeta.vercel.app') ||
-      urlLower.includes('vongquaykydieu-psi.vercel.app')
+      urlLower.includes('vongquaykydieu-psi.vercel.app') ||
+      urlLower.includes('thadieutritue.vercel.app') ||
+      urlLower.includes('taosachlattrangdientu.vercel.app') ||
+      urlLower.includes('trochoicauca.vercel.app') ||
+      urlLower.includes('duavitgoiten-black.vercel.app') ||
+      urlLower.includes('vongxoaytritue.vercel.app') ||
+      urlLower.includes('vuotchuongngaivattimkhobau.vercel.app')
     );
   }, [item, sourceInfo.url]);
 
@@ -208,79 +228,81 @@ export const ContentViewModal: React.FC<ContentViewModalProps> = ({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-4">
-          {item.description && (
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-sm text-slate-700 leading-relaxed">
-              {item.description}
-            </div>
-          )}
-
-          {sourceInfo.iframeBlockedLikely && sourceInfo.url ? (
-            <div className="rounded-2xl border border-sky-200 bg-sky-50/70 p-8 text-center space-y-3">
-              <div className="w-12 h-12 mx-auto rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center">
-                <ExternalLink className="w-6 h-6" />
+          <ProtectedAppGate item={item} userRole={userRole} onClose={onClose}>
+            {item.description && (
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-sm text-slate-700 leading-relaxed">
+                {item.description}
               </div>
-              <p className="text-sm font-bold text-slate-900">
-                Liên kết {sourceInfo.label}
-              </p>
-              <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
-                Do chính sách bảo mật của {sourceInfo.label}, liên kết này không thể xem trước trực tiếp trong khung nhúng.
-                {!disableNewTab && ' Bạn có thể mở liên kết trong tab mới để xem đầy đủ.'}
-              </p>
-              {!disableNewTab && (
-                <a
-                  href={sourceInfo.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs transition-colors"
-                >
-                  <ExternalLink className="w-4 h-4" />
-                  <span>Mở trên {sourceInfo.label}</span>
-                </a>
-              )}
-            </div>
-          ) : youtubeEmbedUrl || previewHtml ? (
-            <div className="rounded-2xl border border-slate-200 bg-slate-950 overflow-hidden shadow-inner">
-              <div className="px-4 py-2 bg-slate-900 text-[11px] font-semibold text-slate-300 border-b border-slate-800 flex items-center justify-between">
-                <span>Bản xem trước nội dung (chế độ chỉ xem)</span>
-                {sourceInfo.url && !disableNewTab && (
+            )}
+
+            {sourceInfo.iframeBlockedLikely && sourceInfo.url ? (
+              <div className="rounded-2xl border border-sky-200 bg-sky-50/70 p-8 text-center space-y-3">
+                <div className="w-12 h-12 mx-auto rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center">
+                  <ExternalLink className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-bold text-slate-900">
+                  Liên kết {sourceInfo.label}
+                </p>
+                <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
+                  Do chính sách bảo mật của {sourceInfo.label}, liên kết này không thể xem trước trực tiếp trong khung nhúng.
+                  {!disableNewTab && ' Bạn có thể mở liên kết trong tab mới để xem đầy đủ.'}
+                </p>
+                {!disableNewTab && (
                   <a
                     href={sourceInfo.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200"
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs transition-colors"
                   >
-                    <ExternalLink className="w-3 h-3" />
-                    <span>Mở tab mới</span>
+                    <ExternalLink className="w-4 h-4" />
+                    <span>Mở trên {sourceInfo.label}</span>
                   </a>
                 )}
               </div>
-              <div className={`aspect-video w-full ${youtubeEmbedUrl ? 'bg-black' : 'bg-white'}`}>
-                {youtubeEmbedUrl ? (
-                  <iframe
-                    src={youtubeEmbedUrl}
-                    title={`Xem trước: ${item.title}`}
-                    referrerPolicy="strict-origin-when-cross-origin"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                    allowFullScreen
-                    className="w-full h-full border-0"
-                  />
-                ) : (
-                  <iframe
-                    srcDoc={previewHtml}
-                    title={`Xem trước: ${item.title}`}
-                    referrerPolicy="strict-origin-when-cross-origin"
-                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
-                    allow="accelerometer; autoplay; camera; clipboard-write; encrypted-media; gyroscope; microphone; picture-in-picture; fullscreen"
-                    className="w-full h-full border-0"
-                  />
-                )}
+            ) : youtubeEmbedUrl || previewHtml ? (
+              <div className="rounded-2xl border border-slate-200 bg-slate-950 overflow-hidden shadow-inner">
+                <div className="px-4 py-2 bg-slate-900 text-[11px] font-semibold text-slate-300 border-b border-slate-800 flex items-center justify-between">
+                  <span>Bản xem trước nội dung (chế độ chỉ xem)</span>
+                  {sourceInfo.url && !disableNewTab && (
+                    <a
+                      href={sourceInfo.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Mở tab mới</span>
+                    </a>
+                  )}
+                </div>
+                <div className={`aspect-video w-full ${youtubeEmbedUrl ? 'bg-black' : 'bg-white'}`}>
+                  {youtubeEmbedUrl ? (
+                    <iframe
+                      src={youtubeEmbedUrl}
+                      title={`Xem trước: ${item.title}`}
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                      allowFullScreen
+                      className="w-full h-full border-0"
+                    />
+                  ) : (
+                    <iframe
+                      srcDoc={previewHtml}
+                      title={`Xem trước: ${item.title}`}
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
+                      allow="accelerometer; autoplay; camera; clipboard-write; encrypted-media; gyroscope; microphone; picture-in-picture; fullscreen"
+                      className="w-full h-full border-0"
+                    />
+                  )}
+                </div>
               </div>
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
-              Nội dung này hiện chưa có bản xem trước trực quan.
-            </div>
-          )}
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+                Nội dung này hiện chưa có bản xem trước trực quan.
+              </div>
+            )}
+          </ProtectedAppGate>
         </div>
 
         {/* Footer */}

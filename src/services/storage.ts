@@ -1,4 +1,16 @@
-import { ContentItem, ContentType, SiteBranding, ZoneType, normalizeCreditCost } from '../types';
+import {
+  ContentItem,
+  ContentType,
+  LatestNewContentState,
+  SiteBranding,
+  ZoneType,
+  normalizeCreditCost,
+  normalizeLicenseMonths,
+} from '../types';
+import {
+  findFallbackSameDayLatestContent,
+  normalizeLatestNewContent,
+} from '../utils/latestContent';
 import defaultItemsRaw from '../data/defaultItems.json';
 import {
   auth,
@@ -29,6 +41,7 @@ import {
   where,
   onSnapshot,
   serverTimestamp,
+  deleteField,
   Timestamp,
   DocumentReference,
   Query,
@@ -52,6 +65,7 @@ const REMOVED_ITEM_IDS = new Set([
   'item_keoco_kienthuc_restored',
   'item_lophocao3d_v2_gvsangtao',
   'item_taovideotuongtac_gemini',
+  'item_caucachondapan_vercel',
 ]);
 
 const BUNDLED_ADDON_IDS = new Set<string>([
@@ -76,6 +90,12 @@ const BUNDLED_ADDON_IDS = new Set<string>([
   'item_vonghoakienthuc_vercel',
   'item_trochoikeotha_zeta_vercel',
   'item_vongquaykydieu_psi_vercel',
+  'item_thadieutritue_vercel',
+  'item_taosachlattrangdientu_vercel',
+  'item_trochoicauca_vercel',
+  'item_duavitgoiten_vercel',
+  'item_vongxoaytritue_vercel',
+  'item_vuotchuongngaivattimkhobau_vercel',
 ]);
 const ALL_ZONES: ZoneType[] = [
   'virtual_spaces',
@@ -91,6 +111,19 @@ const PENDING_UPSERTS_STORAGE_KEY = 'hoclieuso_pending_fs_upserts_v1';
 const PENDING_DELETES_STORAGE_KEY = 'hoclieuso_pending_fs_deletes_v1';
 const PENDING_BRANDING_STORAGE_KEY = 'hoclieuso_pending_fs_branding_v1';
 const BRANDING_LOCAL_STORAGE_KEY = 'hoclieuso_branding_v1';
+const PENDING_LATEST_CONTENT_STORAGE_KEY = 'hoclieuso_pending_fs_latest_content_v1';
+const LATEST_CONTENT_LOCAL_STORAGE_KEY = 'hoclieuso_latest_new_content_v1';
+const LATEST_CONTENT_CLEARED_STORAGE_KEY = 'hoclieuso_latest_new_content_cleared_v1';
+const SEEDED_DEC03_APPS_LATEST_MARKER = 'hoclieuso_seeded_dec03_apps_latest_v1';
+const TROCHOICAUCA_FS_CONFIRMED_MARKER = 'hoclieuso_trochoicauca_fs_confirmed_v1';
+const TAOSACH_FS_CONFIRMED_MARKER = 'hoclieuso_taosachlattrang_fs_confirmed_v2';
+const DEFAULT_LATEST_NEW_CONTENT: LatestNewContentState = {
+  latestNewContentId: 'item_vuotchuongngaivattimkhobau_vercel',
+  latestNewContentType: 'app',
+  latestNewContentZone: 'apps',
+  latestNewContentCreatedAt: 1796306920000,
+  updatedAt: 1796306920000,
+};
 
 export interface CloudSaveResult {
   cloudSynced: boolean;
@@ -224,6 +257,74 @@ try {
   }
 } catch {}
 
+const RESTORE_THADIEU_MARKER = 'hoclieuso_restore_thadieutritue_v1';
+try {
+  if (typeof localStorage !== 'undefined' && !localStorage.getItem(RESTORE_THADIEU_MARKER)) {
+    const tdId = 'item_thadieutritue_vercel';
+    removeIdFromLocalStorageSet(DELETED_ADDON_STORAGE_KEY, tdId);
+    removeIdFromLocalStorageSet(SEEN_FS_ADDON_STORAGE_KEY, tdId);
+    removeIdFromLocalStorageSet(PENDING_DELETES_STORAGE_KEY, tdId);
+    localStorage.setItem(RESTORE_THADIEU_MARKER, '1');
+  }
+} catch {}
+
+const RESTORE_TROCHOICAUCA_MARKER = 'hoclieuso_restore_trochoicauca_v1';
+try {
+  if (typeof localStorage !== 'undefined' && !localStorage.getItem(RESTORE_TROCHOICAUCA_MARKER)) {
+    const tccId = 'item_trochoicauca_vercel';
+    removeIdFromLocalStorageSet(DELETED_ADDON_STORAGE_KEY, tccId);
+    removeIdFromLocalStorageSet(SEEN_FS_ADDON_STORAGE_KEY, tccId);
+    removeIdFromLocalStorageSet(PENDING_DELETES_STORAGE_KEY, tccId);
+    localStorage.removeItem(TROCHOICAUCA_FS_CONFIRMED_MARKER);
+    localStorage.setItem(RESTORE_TROCHOICAUCA_MARKER, '1');
+  }
+} catch {}
+
+const RESTORE_TAOSACH_MARKER = 'hoclieuso_restore_taosachlattrangdientu_v2';
+try {
+  if (typeof localStorage !== 'undefined' && !localStorage.getItem(RESTORE_TAOSACH_MARKER)) {
+    const tsId = 'item_taosachlattrangdientu_vercel';
+    removeIdFromLocalStorageSet(DELETED_ADDON_STORAGE_KEY, tsId);
+    removeIdFromLocalStorageSet(SEEN_FS_ADDON_STORAGE_KEY, tsId);
+    removeIdFromLocalStorageSet(PENDING_DELETES_STORAGE_KEY, tsId);
+    localStorage.removeItem(TAOSACH_FS_CONFIRMED_MARKER);
+    localStorage.setItem(RESTORE_TAOSACH_MARKER, '1');
+  }
+} catch {}
+
+const RESTORE_ALL_BUNDLED_PERMANENT_MARKER = 'hoclieuso_restore_all_bundled_permanent_v3';
+try {
+  if (typeof localStorage !== 'undefined' && !localStorage.getItem(RESTORE_ALL_BUNDLED_PERMANENT_MARKER)) {
+    for (const bundledId of BUNDLED_ADDON_IDS) {
+      removeIdFromLocalStorageSet(DELETED_ADDON_STORAGE_KEY, bundledId);
+      removeIdFromLocalStorageSet(SEEN_FS_ADDON_STORAGE_KEY, bundledId);
+      removeIdFromLocalStorageSet(PENDING_DELETES_STORAGE_KEY, bundledId);
+    }
+    localStorage.removeItem(SEEN_FS_ADDON_STORAGE_KEY);
+    localStorage.removeItem(TROCHOICAUCA_FS_CONFIRMED_MARKER);
+    localStorage.removeItem(TAOSACH_FS_CONFIRMED_MARKER);
+    localStorage.setItem(RESTORE_ALL_BUNDLED_PERMANENT_MARKER, '1');
+  }
+} catch {}
+
+function markBundledAddonConfirmedInFirestore(id: string): void {
+  addIdToLocalStorageSet(SEEN_FS_ADDON_STORAGE_KEY, id);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (id === 'item_trochoicauca_vercel') {
+        localStorage.setItem(TROCHOICAUCA_FS_CONFIRMED_MARKER, '1');
+      } else if (id === 'item_taosachlattrangdientu_vercel') {
+        localStorage.setItem(TAOSACH_FS_CONFIRMED_MARKER, '1');
+      }
+    }
+  } catch {}
+}
+
+function isSeenSuppressionActive(_id: string, _seenFsAddons: Set<string>): boolean {
+  // Never suppress bundled inserted apps based solely on seen-cache; only explicit Admin delete omits an item.
+  return false;
+}
+
 function isRemovedCatalogEntry(
   id: string,
   title?: string,
@@ -231,17 +332,33 @@ function isRemovedCatalogEntry(
   embedCode?: string
 ): boolean {
   if (REMOVED_ITEM_IDS.has(id)) return true;
+  if (BUNDLED_ADDON_IDS.has(id)) return false;
   const haystack = `${title || ''} ${description || ''} ${embedCode || ''}`.trim().toLowerCase();
+  if (haystack.includes('caucachondapan.vercel.app')) {
+    return true;
+  }
+  if (haystack.includes('trò chơi câu cá') && haystack.includes('chinh phục tri thức')) {
+    return true;
+  }
+  if (
+    haystack.includes('trochoicauca.vercel.app') ||
+    haystack.includes('taosachlattrangdientu.vercel.app') ||
+    haystack.includes('tạo sách lật trang') ||
+    haystack.includes('duavitgoiten-black.vercel.app') ||
+    haystack.includes('vongxoaytritue.vercel.app') ||
+    haystack.includes('vuotchuongngaivattimkhobau.vercel.app')
+  ) {
+    return false;
+  }
   if (
     haystack.includes('kéo co kiến thức') ||
     haystack.includes('kéo co - chinh phục') ||
-    haystack.includes('chinh phục tri thức') ||
+    (haystack.includes('kéo co') && haystack.includes('chinh phục tri thức')) ||
     haystack.includes('tạo video tương tác') ||
     haystack.includes('9mdkwxqfrthn')
   ) {
     return true;
   }
-  if (BUNDLED_ADDON_IDS.has(id)) return false;
   return false;
 }
 
@@ -347,6 +464,42 @@ function shouldUpgradeBundledAddon(existing: ContentItem, candidate: ContentItem
   if (
     candidate.id === 'item_vongquaykydieu_psi_vercel' &&
     !exEmbed.includes('data-vongquaykydieu-rev="v1-dynamic-vercel-live-sync"')
+  ) {
+    return true;
+  }
+  if (
+    candidate.id === 'item_thadieutritue_vercel' &&
+    !exEmbed.includes('data-thadieutritue-rev="v1-dynamic-vercel-live-sync"')
+  ) {
+    return true;
+  }
+  if (
+    candidate.id === 'item_trochoicauca_vercel' &&
+    !exEmbed.includes('data-trochoicauca-rev="v1-dynamic-vercel-live-sync"')
+  ) {
+    return true;
+  }
+  if (
+    candidate.id === 'item_taosachlattrangdientu_vercel' &&
+    !exEmbed.includes('data-taosachlattrang-rev="v1-dynamic-vercel-live-sync"')
+  ) {
+    return true;
+  }
+  if (
+    candidate.id === 'item_duavitgoiten_vercel' &&
+    !exEmbed.includes('data-duavitgoiten-rev="v1-dynamic-vercel-live-sync"')
+  ) {
+    return true;
+  }
+  if (
+    candidate.id === 'item_vongxoaytritue_vercel' &&
+    !exEmbed.includes('data-vongxoaytritue-rev="v1-dynamic-vercel-live-sync"')
+  ) {
+    return true;
+  }
+  if (
+    candidate.id === 'item_vuotchuongngaivattimkhobau_vercel' &&
+    !exEmbed.includes('data-vuotchuongngaivat-rev="v1-dynamic-vercel-live-sync"')
   ) {
     return true;
   }
@@ -502,6 +655,10 @@ function normalizeItem(raw: any, fallbackOrder = 0): ContentItem | null {
   if (normalizedCost !== undefined) {
     item.creditCost = normalizedCost;
   }
+  const normalizedMonths = normalizeLicenseMonths(raw.defaultLicenseMonths);
+  if (normalizedMonths !== undefined) {
+    item.defaultLicenseMonths = normalizedMonths;
+  }
 
   return item;
 }
@@ -554,6 +711,8 @@ function buildFirestoreCreatePayload(
   if (item.subject) payload.subject = item.subject.slice(0, 60);
   const createCost = normalizeCreditCost(item.creditCost);
   if (createCost !== undefined) payload.creditCost = createCost;
+  const createMonths = normalizeLicenseMonths(item.defaultLicenseMonths);
+  if (createMonths !== undefined) payload.defaultLicenseMonths = createMonths;
   return payload;
 }
 
@@ -585,6 +744,12 @@ function buildFirestoreUpdatePayload(
   if (updateCost !== undefined) {
     payload.creditCost = updateCost;
   }
+  const updateMonths = normalizeLicenseMonths(item.defaultLicenseMonths);
+  if (updateMonths !== undefined) {
+    payload.defaultLicenseMonths = updateMonths;
+  } else {
+    payload.defaultLicenseMonths = deleteField();
+  }
   return payload;
 }
 
@@ -595,6 +760,7 @@ class StorageService {
   private pendingAppWrites = new Map<string, Promise<void>>();
   private appDataSnapshots = new Map<string, Record<string, string>>();
   private pendingAddonItems = new Map<string, ContentItem>();
+  private pendingServerCustomItems = new Map<string, ContentItem>();
   private pendingUpsertItemsMap = new Map<string, ContentItem>();
   private chunkReadCache = new Map<string, string>();
   private syncStatusListeners = new Set<() => void>();
@@ -622,7 +788,8 @@ class StorageService {
     const upserts = Object.keys(readPendingUpsertsMap()).length;
     const deletes = readIdSetFromLocalStorage(PENDING_DELETES_STORAGE_KEY).size;
     const branding = this.hasPendingBrandingSync() ? 1 : 0;
-    return upserts + deletes + branding;
+    const latestContent = this.hasPendingLatestContentSync() ? 1 : 0;
+    return upserts + deletes + branding + latestContent;
   }
 
   private hasPendingBrandingSync(): boolean {
@@ -639,6 +806,25 @@ class StorageService {
         localStorage.setItem(PENDING_BRANDING_STORAGE_KEY, '1');
       } else {
         localStorage.removeItem(PENDING_BRANDING_STORAGE_KEY);
+      }
+    } catch {}
+    this.notifySyncStatus();
+  }
+
+  private hasPendingLatestContentSync(): boolean {
+    try {
+      return localStorage.getItem(PENDING_LATEST_CONTENT_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private setPendingLatestContentSync(pending: boolean): void {
+    try {
+      if (pending) {
+        localStorage.setItem(PENDING_LATEST_CONTENT_STORAGE_KEY, '1');
+      } else {
+        localStorage.removeItem(PENDING_LATEST_CONTENT_STORAGE_KEY);
       }
     } catch {}
     this.notifySyncStatus();
@@ -837,9 +1023,12 @@ class StorageService {
           normalized.embedCode = cached;
         } else {
           try {
-            const chunksSnap = await getDocsPreferServer(
-              collection(db, 'content_items', docSnap.id, 'embed_chunks')
-            );
+            const chunksCol = collection(db, 'content_items', docSnap.id, 'embed_chunks');
+            let chunksSnap = await getDocsPreferServer(chunksCol);
+            if (chunksSnap.docs.length < chunkCount) {
+              await new Promise((r) => setTimeout(r, 320));
+              chunksSnap = await getDocsPreferServer(chunksCol);
+            }
             const sortedChunks = chunksSnap.docs
               .map((c) => {
                 const cd = c.data();
@@ -901,40 +1090,56 @@ class StorageService {
     const chunkCount = chunks.length;
 
     const snap = await getDocPreferServer(ref);
-    if (snap.exists()) {
-      await updateDoc(ref, buildFirestoreUpdatePayload(item, inlineEmbed, chunkCount));
-    } else {
-      await setDoc(ref, buildFirestoreCreatePayload(item, inlineEmbed, chunkCount));
-    }
-
-    // Write chunk documents when embed exceeds inline limit (batch up to 4 per commit)
     const chunksCol = collection(db, 'content_items', item.id, 'embed_chunks');
-    const BATCH_LIMIT = 4;
-    for (let i = 0; i < chunks.length; i += BATCH_LIMIT) {
-      const batch = writeBatch(db);
-      const slice = chunks.slice(i, i + BATCH_LIMIT);
-      slice.forEach((chunkStr, offset) => {
-        const idx = i + offset;
-        const chunkRef = doc(chunksCol, `chunk_${idx}`);
-        batch.set(chunkRef, {
-          index: idx,
-          data: chunkStr,
-          updatedAt: serverTimestamp(),
-        });
-      });
-      await batch.commit();
-    }
 
-    // Remove stale chunks if the embed got smaller or switched to inline/URL
-    try {
-      const existingChunksSnap = await getDocsPreferServer(chunksCol);
-      const validIds = new Set(chunks.map((_, idx) => `chunk_${idx}`));
-      for (const oldChunk of existingChunksSnap.docs) {
-        if (!validIds.has(oldChunk.id)) {
+    if (chunkCount > 0) {
+      // Ensure parent doc exists before creating subcollection chunks (required by security rules),
+      // keep embedChunkCount at 0 until all chunks commit so remote listeners never read partial chunks.
+      if (!snap.exists()) {
+        await setDoc(ref, buildFirestoreCreatePayload(item, '', 0));
+      }
+
+      const BATCH_LIMIT = 4;
+      for (let i = 0; i < chunks.length; i += BATCH_LIMIT) {
+        const batch = writeBatch(db);
+        const slice = chunks.slice(i, i + BATCH_LIMIT);
+        slice.forEach((chunkStr, offset) => {
+          const idx = i + offset;
+          const chunkRef = doc(chunksCol, `chunk_${idx}`);
+          batch.set(chunkRef, {
+            index: idx,
+            data: chunkStr,
+            updatedAt: serverTimestamp(),
+          });
+        });
+        await batch.commit();
+      }
+
+      try {
+        const existingChunksSnap = await getDocsPreferServer(chunksCol);
+        const validIds = new Set(chunks.map((_, idx) => `chunk_${idx}`));
+        for (const oldChunk of existingChunksSnap.docs) {
+          if (!validIds.has(oldChunk.id)) {
+            await deleteDoc(oldChunk.ref).catch(() => {});
+          }
+        }
+      } catch {}
+
+      await updateDoc(ref, buildFirestoreUpdatePayload(item, '', chunkCount));
+    } else {
+      if (snap.exists()) {
+        await updateDoc(ref, buildFirestoreUpdatePayload(item, inlineEmbed, 0));
+      } else {
+        await setDoc(ref, buildFirestoreCreatePayload(item, inlineEmbed, 0));
+      }
+
+      try {
+        const existingChunksSnap = await getDocsPreferServer(chunksCol);
+        for (const oldChunk of existingChunksSnap.docs) {
           await deleteDoc(oldChunk.ref).catch(() => {});
         }
-      }
-    } catch {}
+      } catch {}
+    }
 
     // Bust stale chunk cache for this item
     for (const key of Array.from(this.chunkReadCache.keys())) {
@@ -972,18 +1177,23 @@ class StorageService {
     const pendingIds = Object.keys(pendingMap);
     if (pendingIds.length === 0) return [];
 
-    const [localItems, serverItems] = await Promise.all([
+    const [localItems, serverItems, publicSeedItems] = await Promise.all([
       this.getLocalItems(),
       this.fetchServerItems(),
+      this.fetchPublicSeedItems(),
     ]);
 
     const localById = new Map(localItems.map((i) => [i.id, i]));
     const serverById = new Map((serverItems || []).map((i) => [i.id, i]));
+    const publicById = new Map((publicSeedItems || []).map((i) => [i.id, i]));
 
     const result: ContentItem[] = [];
     for (const id of pendingIds) {
       const candidate =
-        this.pendingUpsertItemsMap.get(id) || localById.get(id) || serverById.get(id);
+        this.pendingUpsertItemsMap.get(id) ||
+        localById.get(id) ||
+        serverById.get(id) ||
+        publicById.get(id);
       if (candidate && !isRemovedCatalogEntry(candidate.id, candidate.title)) {
         result.push(candidate);
       }
@@ -1088,6 +1298,17 @@ class StorageService {
             console.warn('Pending branding sync failed:', err);
           }
         }
+
+        if (this.hasPendingLatestContentSync()) {
+          const localLatest = this.getLatestNewContent();
+          try {
+            await this.writeLatestContentDocToFirestore(localLatest);
+            this.setPendingLatestContentSync(false);
+          } catch (err) {
+            failedCount += 1;
+            console.warn('Pending latest_content sync failed:', err);
+          }
+        }
       } finally {
         this.flushPromise = null;
         this.notifySyncStatus();
@@ -1109,16 +1330,26 @@ class StorageService {
         // First flush any pending local mutations created while signed in locally
         await this.syncPendingToFirestore();
 
-        for (const removedId of REMOVED_ITEM_IDS) {
-          await this.deleteItemFromFirestore(removedId).catch(() => {});
-        }
-        const allSnap = await getDocsPreferServer(
-          query(
-            collection(db, 'content_items'),
-            where('zone', 'in', ALL_ZONES)
-          )
+        const catalogRef = doc(db, 'site_settings', 'catalog');
+        const [catalogSnap, existingSnap] = await Promise.all([
+          getDocPreferServer(catalogRef),
+          getDocsPreferServer(
+            query(
+              collection(db, 'content_items'),
+              where('zone', 'in', ALL_ZONES)
+            )
+          ),
+        ]);
+
+        const alreadyInitialized = Boolean(
+          catalogSnap.exists() && catalogSnap.data()?.initialized === true
         );
-        for (const d of allSnap.docs) {
+
+        const existingById = new Map<string, ContentItem>();
+        const existingIds = new Set<string>();
+        const removedDocsToClean = new Set<string>();
+
+        for (const d of existingSnap.docs) {
           const data = d.data();
           if (
             isRemovedCatalogEntry(
@@ -1128,46 +1359,33 @@ class StorageService {
               String(data?.embedCode || '')
             )
           ) {
-            await this.deleteItemFromFirestore(d.id).catch(() => {});
+            removedDocsToClean.add(d.id);
+            continue;
           }
+          existingIds.add(d.id);
+          const normalized = normalizeItem({ id: d.id, ...data });
+          if (normalized) existingById.set(d.id, normalized);
         }
 
-        const catalogRef = doc(db, 'site_settings', 'catalog');
-        const catalogSnap = await getDocPreferServer(catalogRef);
-        const alreadyInitialized = Boolean(
-          catalogSnap.exists() && catalogSnap.data()?.initialized === true
-        );
-
-        const existingSnap = await getDocsPreferServer(
-          query(
-            collection(db, 'content_items'),
-            where('zone', 'in', ALL_ZONES)
-          )
-        );
-        const existingById = new Map<string, ContentItem>();
-        existingSnap.docs.forEach((d) => {
-          const normalized = normalizeItem({ id: d.id, ...d.data() });
-          if (normalized) existingById.set(d.id, normalized);
-        });
-        const existingIds = new Set(existingSnap.docs.map((d) => d.id));
         const deletedAddons = readIdSetFromLocalStorage(DELETED_ADDON_STORAGE_KEY);
         const seenFsAddons = readIdSetFromLocalStorage(SEEN_FS_ADDON_STORAGE_KEY);
         for (const id of existingIds) {
           if (BUNDLED_ADDON_IDS.has(id)) {
-            addIdToLocalStorageSet(SEEN_FS_ADDON_STORAGE_KEY, id);
+            markBundledAddonConfirmedInFirestore(id);
             seenFsAddons.add(id);
           }
         }
 
-        const [serverItems, publicSeed, localItems] = await Promise.all([
-          this.fetchServerItems(),
-          this.fetchPublicSeedItems(),
-          this.getLocalItems(),
-        ]);
-
         const bundledItems = this.getBundledDefaultItems();
+        let serverItemsCache: ContentItem[] | null = null;
         let candidates = overrideSeed;
         if (!candidates || candidates.length === 0) {
+          const [serverItems, publicSeed, localItems] = await Promise.all([
+            this.fetchServerItems(),
+            this.fetchPublicSeedItems(),
+            this.getLocalItems(),
+          ]);
+          serverItemsCache = serverItems;
           const base =
             (bundledItems.length > 0 && bundledItems) ||
             (serverItems && serverItems.length > 0 && serverItems) ||
@@ -1175,11 +1393,19 @@ class StorageService {
             [];
           const byId = new Map<string, ContentItem>();
           for (const it of base) byId.set(it.id, it);
+          if (serverItems) {
+            for (const it of serverItems) {
+              if (!byId.has(it.id)) byId.set(it.id, it);
+            }
+          }
           for (const it of localItems) {
             if (!byId.has(it.id)) byId.set(it.id, it);
           }
           candidates = Array.from(byId.values());
         }
+
+        const serverIds = new Set((serverItemsCache || []).map((s) => s.id));
+        const pendingDeletes = readIdSetFromLocalStorage(PENDING_DELETES_STORAGE_KEY);
 
         if (alreadyInitialized) {
           const bundledById = new Map(candidates.map((c) => [c.id, c]));
@@ -1190,57 +1416,129 @@ class StorageService {
               fsId !== matchedBundled.id &&
               shouldUpgradeBundledAddon(existingFsItem, matchedBundled)
             ) {
-              await this.writeItemToFirestore({
-                ...matchedBundled,
-                id: fsId,
-                order: existingFsItem.order ?? matchedBundled.order,
-                createdAt: existingFsItem.createdAt ?? matchedBundled.createdAt,
-              });
+              try {
+                await this.writeItemToFirestore({
+                  ...matchedBundled,
+                  id: fsId,
+                  order: existingFsItem.order ?? matchedBundled.order,
+                  createdAt: existingFsItem.createdAt ?? matchedBundled.createdAt,
+                });
+              } catch (itemErr) {
+                console.warn(`Upgrade bundled addon failed for ${fsId}:`, itemErr);
+              }
             }
           }
+
           for (const item of candidates) {
+            const isBundled = BUNDLED_ADDON_IDS.has(item.id);
+            const isExpressServerCustom = serverIds.has(item.id) && !pendingDeletes.has(item.id);
             if (
-              BUNDLED_ADDON_IDS.has(item.id) &&
+              (isBundled || isExpressServerCustom) &&
               !existingIds.has(item.id) &&
               !deletedAddons.has(item.id) &&
-              !seenFsAddons.has(item.id)
+              !pendingDeletes.has(item.id) &&
+              (!isBundled || !isSeenSuppressionActive(item.id, seenFsAddons))
             ) {
-              await this.writeItemToFirestore(item);
-              addIdToLocalStorageSet(SEEN_FS_ADDON_STORAGE_KEY, item.id);
-              this.pendingAddonItems.delete(item.id);
+              try {
+                await this.writeItemToFirestore(item);
+                if (isBundled) {
+                  markBundledAddonConfirmedInFirestore(item.id);
+                  this.pendingAddonItems.delete(item.id);
+                }
+              } catch (itemErr) {
+                console.warn(`Seed catalog item failed for ${item.id}:`, itemErr);
+              }
             } else if (
-              BUNDLED_ADDON_IDS.has(item.id) &&
+              isBundled &&
               existingIds.has(item.id) &&
               !deletedAddons.has(item.id)
             ) {
               const existingFsItem = existingById.get(item.id);
               if (existingFsItem && shouldUpgradeBundledAddon(existingFsItem, item)) {
-                await this.writeItemToFirestore(item);
+                try {
+                  await this.writeItemToFirestore(item);
+                } catch (itemErr) {
+                  console.warn(`Upgrade bundled addon failed for ${item.id}:`, itemErr);
+                }
               }
             }
           }
-          return;
-        }
-
-        const pendingDeletes = readIdSetFromLocalStorage(PENDING_DELETES_STORAGE_KEY);
-        for (const item of candidates) {
-          if (
-            !existingIds.has(item.id) &&
-            !deletedAddons.has(item.id) &&
-            !pendingDeletes.has(item.id)
-          ) {
-            await this.writeItemToFirestore(item);
-            if (BUNDLED_ADDON_IDS.has(item.id)) {
-              addIdToLocalStorageSet(SEEN_FS_ADDON_STORAGE_KEY, item.id);
-              this.pendingAddonItems.delete(item.id);
+        } else {
+          for (const item of candidates) {
+            if (
+              !existingIds.has(item.id) &&
+              !deletedAddons.has(item.id) &&
+              !pendingDeletes.has(item.id)
+            ) {
+              try {
+                await this.writeItemToFirestore(item);
+                if (BUNDLED_ADDON_IDS.has(item.id)) {
+                  markBundledAddonConfirmedInFirestore(item.id);
+                  this.pendingAddonItems.delete(item.id);
+                }
+              } catch (itemErr) {
+                console.warn(`Initial seed failed for ${item.id}:`, itemErr);
+              }
             }
           }
+
+          await setDoc(catalogRef, {
+            initialized: true,
+            updatedAt: serverTimestamp(),
+          });
         }
 
-        await setDoc(catalogRef, {
-          initialized: true,
-          updatedAt: serverTimestamp(),
-        });
+        // Clean up any deprecated items after seeding/upgrading active bundled items
+        for (const removedId of removedDocsToClean) {
+          await this.deleteItemFromFirestore(removedId).catch(() => {});
+        }
+        await Promise.all(
+          Array.from(REMOVED_ITEM_IDS).map(async (removedId) => {
+            if (removedDocsToClean.has(removedId)) return;
+            try {
+              const snap = await getDocPreferServer(doc(db, 'content_items', removedId));
+              if (snap.exists()) {
+                await this.deleteItemFromFirestore(removedId);
+              }
+            } catch {}
+          })
+        );
+
+        // Ensure the newly bundled Dec 03 apps are marked MỚI in Firestore once,
+        // without ever overwriting a real custom item added by Admin.
+        try {
+          const seededLatestBefore =
+            typeof localStorage !== 'undefined' &&
+            localStorage.getItem(SEEDED_DEC03_APPS_LATEST_MARKER) === '1';
+          const isNewBundledDeleted =
+            deletedAddons.has(DEFAULT_LATEST_NEW_CONTENT.latestNewContentId) ||
+            this.hasClearedLatestContentFlag();
+          if (!seededLatestBefore && !isNewBundledDeleted && !this.hasPendingLatestContentSync()) {
+            const latestSnap = await getDocPreferServer(
+              doc(db, 'site_settings', 'latest_content')
+            ).catch(() => null);
+            const existingLatest = latestSnap?.exists()
+              ? this.mapFirestoreLatestContent(latestSnap.data())
+              : null;
+            const shouldPromoteNewBundled =
+              !existingLatest ||
+              REMOVED_ITEM_IDS.has(existingLatest.latestNewContentId) ||
+              (BUNDLED_ADDON_IDS.has(existingLatest.latestNewContentId) &&
+                existingLatest.latestNewContentCreatedAt <
+                  DEFAULT_LATEST_NEW_CONTENT.latestNewContentCreatedAt &&
+                existingLatest.latestNewContentId !==
+                  DEFAULT_LATEST_NEW_CONTENT.latestNewContentId);
+            if (shouldPromoteNewBundled) {
+              await this.writeLatestContentDocToFirestore(DEFAULT_LATEST_NEW_CONTENT);
+              this.setCachedLatestNewContent(DEFAULT_LATEST_NEW_CONTENT);
+            }
+            if (typeof localStorage !== 'undefined') {
+              localStorage.setItem(SEEDED_DEC03_APPS_LATEST_MARKER, '1');
+            }
+          }
+        } catch (latestErr) {
+          console.warn('Auto-seed latest_content warning:', latestErr);
+        }
       } catch (err) {
         console.warn('Auto-seed content_items to Firestore warning:', err);
       } finally {
@@ -1264,15 +1562,32 @@ class StorageService {
       const existingIds = new Set(merged.map((i) => i.id));
       for (const item of merged) {
         if (BUNDLED_ADDON_IDS.has(item.id)) {
-          addIdToLocalStorageSet(SEEN_FS_ADDON_STORAGE_KEY, item.id);
+          markBundledAddonConfirmedInFirestore(item.id);
           this.pendingAddonItems.delete(item.id);
         }
       }
 
       const deletedAddons = readIdSetFromLocalStorage(DELETED_ADDON_STORAGE_KEY);
+      const pendingDeletes = readIdSetFromLocalStorage(PENDING_DELETES_STORAGE_KEY);
       const seenFsAddons = readIdSetFromLocalStorage(SEEN_FS_ADDON_STORAGE_KEY);
-      const addonSource =
-        serverItems !== null ? serverItems : this.getBundledDefaultItems();
+      const bundledDefaults = this.getBundledDefaultItems();
+      const addonMap = new Map<string, ContentItem>();
+      for (const b of bundledDefaults) {
+        addonMap.set(b.id, b);
+      }
+      const serverCustomMap = new Map<string, ContentItem>();
+      if (serverItems !== null) {
+        for (const s of serverItems) {
+          const existingBundled = addonMap.get(s.id);
+          if (!existingBundled || !shouldUpgradeBundledAddon(s, existingBundled)) {
+            addonMap.set(s.id, s);
+          }
+          if (!BUNDLED_ADDON_IDS.has(s.id)) {
+            serverCustomMap.set(s.id, s);
+          }
+        }
+      }
+      const addonSource = Array.from(addonMap.values());
       const addonById = new Map(addonSource.map((a) => [a.id, a]));
       let hasNewPendingAddon = false;
 
@@ -1292,13 +1607,31 @@ class StorageService {
         }
       }
 
+      for (const id of existingIds) {
+        this.pendingServerCustomItems.delete(id);
+      }
+      for (const [sId, sItem] of serverCustomMap.entries()) {
+        if (!existingIds.has(sId) && !deletedAddons.has(sId) && !pendingDeletes.has(sId)) {
+          this.pendingServerCustomItems.set(sId, sItem);
+        }
+      }
+
       for (const candidate of addonSource) {
-        if (!BUNDLED_ADDON_IDS.has(candidate.id)) continue;
+        const isBundled = BUNDLED_ADDON_IDS.has(candidate.id);
+        const isExpressCustom = serverCustomMap.has(candidate.id);
+        if (!isBundled && !isExpressCustom) continue;
         const existingIdx = merged.findIndex((m) => m.id === candidate.id);
-        if (existingIdx < 0 && !deletedAddons.has(candidate.id) && !seenFsAddons.has(candidate.id)) {
+        if (
+          existingIdx < 0 &&
+          !deletedAddons.has(candidate.id) &&
+          !pendingDeletes.has(candidate.id) &&
+          (!isBundled || !isSeenSuppressionActive(candidate.id, seenFsAddons))
+        ) {
           merged.push(candidate);
           existingIds.add(candidate.id);
-          this.pendingAddonItems.set(candidate.id, candidate);
+          if (isBundled) {
+            this.pendingAddonItems.set(candidate.id, candidate);
+          }
           hasNewPendingAddon = true;
         }
       }
@@ -1396,12 +1729,18 @@ class StorageService {
       try {
         await this.ensureCatalogSeededToFirestore();
         await this.writeItemToFirestore(item);
+        if (BUNDLED_ADDON_IDS.has(item.id)) {
+          markBundledAddonConfirmedInFirestore(item.id);
+        }
         await setDoc(doc(db, 'site_settings', 'catalog'), {
           initialized: true,
           updatedAt: serverTimestamp(),
         }).catch(() => {});
         this.clearItemPendingUpsert(item.id);
         firestoreSynced = true;
+        if (this.getPendingCloudSyncCount() > 0) {
+          this.syncPendingToFirestore().catch(() => {});
+        }
       } catch (err: any) {
         firestoreErrorMessage =
           err instanceof Error ? err.message : 'Không thể đồng bộ lên Cloud Firestore.';
@@ -1452,6 +1791,7 @@ class StorageService {
       addIdToLocalStorageSet(DELETED_ADDON_STORAGE_KEY, id);
       this.pendingAddonItems.delete(id);
     }
+    this.pendingServerCustomItems.delete(id);
 
     this.markItemPendingDelete(id);
     await this.deleteLocalItem(id);
@@ -1496,6 +1836,17 @@ class StorageService {
         firestoreErrorMessage ||
           'Lỗi khi xóa nội dung trên Cloud Firestore. Thao tác xóa đang chờ đồng bộ lại.'
       );
+    }
+
+    const activeLatest = this.getLatestNewContent();
+    if (activeLatest?.latestNewContentId === id) {
+      const remainingLocal = await this.getLocalItems().catch(() => []);
+      const fallbackSameDay = findFallbackSameDayLatestContent(
+        remainingLocal,
+        id,
+        activeLatest
+      );
+      await this.saveLatestNewContent(fallbackSameDay).catch(() => {});
     }
 
     return {
@@ -1546,6 +1897,9 @@ class StorageService {
     } catch {
       localStorage.removeItem('hoclieuso_items');
     }
+
+    this.pendingServerCustomItems.clear();
+    await this.saveLatestNewContent(null).catch(() => {});
   }
 
   async exportData(): Promise<string> {
@@ -1740,6 +2094,250 @@ class StorageService {
     }
 
     return { firestoreSynced: false };
+  }
+
+  // Latest New Content Badge: syncs globally across Firestore /site_settings/latest_content + Express /api/latest-content + static seed + local cache
+  private hasClearedLatestContentFlag(): boolean {
+    try {
+      return localStorage.getItem(LATEST_CONTENT_CLEARED_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private getFallbackSeedLatestNewContent(): LatestNewContentState | null {
+    if (this.hasClearedLatestContentFlag()) return null;
+    const deletedAddons = readIdSetFromLocalStorage(DELETED_ADDON_STORAGE_KEY);
+    if (deletedAddons.has(DEFAULT_LATEST_NEW_CONTENT.latestNewContentId)) {
+      return null;
+    }
+    return { ...DEFAULT_LATEST_NEW_CONTENT };
+  }
+
+  private setCachedLatestNewContent(state: LatestNewContentState | null): void {
+    try {
+      if (!state) {
+        localStorage.removeItem(LATEST_CONTENT_LOCAL_STORAGE_KEY);
+        localStorage.setItem(LATEST_CONTENT_CLEARED_STORAGE_KEY, '1');
+      } else {
+        localStorage.removeItem(LATEST_CONTENT_CLEARED_STORAGE_KEY);
+        localStorage.setItem(LATEST_CONTENT_LOCAL_STORAGE_KEY, JSON.stringify(state));
+      }
+    } catch {}
+  }
+
+  private isSupersededBundledLatest(state: LatestNewContentState | null): boolean {
+    if (!state) return false;
+    const deletedAddons = readIdSetFromLocalStorage(DELETED_ADDON_STORAGE_KEY);
+    if (
+      this.hasClearedLatestContentFlag() ||
+      deletedAddons.has(DEFAULT_LATEST_NEW_CONTENT.latestNewContentId)
+    ) {
+      return false;
+    }
+    return (
+      BUNDLED_ADDON_IDS.has(state.latestNewContentId) &&
+      state.latestNewContentId !== DEFAULT_LATEST_NEW_CONTENT.latestNewContentId &&
+      state.latestNewContentCreatedAt < DEFAULT_LATEST_NEW_CONTENT.latestNewContentCreatedAt
+    );
+  }
+
+  getLatestNewContent(): LatestNewContentState | null {
+    try {
+      if (this.hasClearedLatestContentFlag()) return null;
+      const raw = localStorage.getItem(LATEST_CONTENT_LOCAL_STORAGE_KEY);
+      if (raw) {
+        const parsed = normalizeLatestNewContent(JSON.parse(raw));
+        if (
+          parsed &&
+          !REMOVED_ITEM_IDS.has(parsed.latestNewContentId) &&
+          !this.isSupersededBundledLatest(parsed)
+        ) {
+          return parsed;
+        }
+      }
+      return this.getFallbackSeedLatestNewContent();
+    } catch {
+      return this.getFallbackSeedLatestNewContent();
+    }
+  }
+
+  private mapFirestoreLatestContent(raw: any): LatestNewContentState | null {
+    if (!raw || typeof raw !== 'object') return null;
+    return normalizeLatestNewContent({
+      latestNewContentId: raw.latestNewContentId,
+      latestNewContentType: raw.latestNewContentType,
+      latestNewContentZone: raw.latestNewContentZone,
+      latestNewContentCreatedAt: toMillis(raw.latestNewContentCreatedAt, 0),
+      updatedAt: toMillis(raw.updatedAt, Date.now()),
+    });
+  }
+
+  private async fetchStaticSeedLatestContent(): Promise<LatestNewContentState | null> {
+    if (this.hasClearedLatestContentFlag()) return null;
+    try {
+      const res = await fetch('/seed-latest-content.json', { cache: 'no-store' });
+      const data = await parseJsonSafe(res);
+      const mapped = normalizeLatestNewContent(data);
+      if (mapped && !REMOVED_ITEM_IDS.has(mapped.latestNewContentId)) {
+        const deletedAddons = readIdSetFromLocalStorage(DELETED_ADDON_STORAGE_KEY);
+        if (deletedAddons.has(mapped.latestNewContentId)) return null;
+        return mapped;
+      }
+    } catch {}
+    return this.getFallbackSeedLatestNewContent();
+  }
+
+  async fetchLatestNewContentFromServer(): Promise<LatestNewContentState | null> {
+    if (this.hasPendingLatestContentSync()) {
+      return this.getLatestNewContent();
+    }
+
+    try {
+      const snap = await getDocPreferServer(doc(db, 'site_settings', 'latest_content'));
+      if (snap.exists()) {
+        const mapped = this.mapFirestoreLatestContent(snap.data());
+        if (
+          mapped &&
+          !REMOVED_ITEM_IDS.has(mapped.latestNewContentId) &&
+          !this.isSupersededBundledLatest(mapped)
+        ) {
+          this.setCachedLatestNewContent(mapped);
+          return mapped;
+        }
+      }
+    } catch {}
+
+    try {
+      const res = await fetch('/api/latest-content', { cache: 'no-store' });
+      const data = await parseJsonSafe(res);
+      if (res.ok && data?.success) {
+        const mapped = normalizeLatestNewContent(data.latestContent);
+        if (
+          mapped &&
+          !REMOVED_ITEM_IDS.has(mapped.latestNewContentId) &&
+          !this.isSupersededBundledLatest(mapped)
+        ) {
+          this.setCachedLatestNewContent(mapped);
+          if (isFirebaseAdminSignedIn()) {
+            this.writeLatestContentDocToFirestore(mapped).catch(() => {});
+          }
+          return mapped;
+        }
+      }
+    } catch {}
+
+    const staticSeed = await this.fetchStaticSeedLatestContent();
+    if (staticSeed) {
+      this.setCachedLatestNewContent(staticSeed);
+      return staticSeed;
+    }
+
+    return this.getLatestNewContent();
+  }
+
+  private async writeLatestContentDocToFirestore(
+    state: LatestNewContentState | null
+  ): Promise<void> {
+    const ref = doc(db, 'site_settings', 'latest_content');
+    if (!state) {
+      await deleteDoc(ref).catch((err) => {
+        if (String(err?.code || '').includes('not-found')) return;
+        throw err;
+      });
+      return;
+    }
+
+    const sanitized = normalizeLatestNewContent(state);
+    if (!sanitized) {
+      await deleteDoc(ref).catch(() => {});
+      return;
+    }
+
+    await setDoc(ref, {
+      latestNewContentId: sanitized.latestNewContentId,
+      latestNewContentType: sanitized.latestNewContentType.slice(0, 64),
+      latestNewContentZone: sanitized.latestNewContentZone.slice(0, 64),
+      latestNewContentCreatedAt: Math.max(0, Math.floor(sanitized.latestNewContentCreatedAt)),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  async saveLatestNewContent(
+    state: LatestNewContentState | null
+  ): Promise<{ firestoreSynced: boolean }> {
+    const normalized = state ? normalizeLatestNewContent(state) : null;
+    this.setCachedLatestNewContent(normalized);
+    this.setPendingLatestContentSync(true);
+
+    try {
+      const headers = await authService.getAdminRequestHeaders();
+      await fetch('/api/latest-content', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(normalized || { clear: true }),
+      });
+    } catch {}
+
+    if (isFirebaseAdminSignedIn()) {
+      try {
+        await this.writeLatestContentDocToFirestore(normalized);
+        this.setPendingLatestContentSync(false);
+        return { firestoreSynced: true };
+      } catch (err) {
+        console.warn('Firestore latest_content save warning:', err);
+      }
+    }
+
+    return { firestoreSynced: false };
+  }
+
+  subscribeLatestNewContentRealtime(
+    onLatestContent: (state: LatestNewContentState | null) => void
+  ): () => void {
+    let hadFirestoreDoc = false;
+    try {
+      return onSnapshot(
+        doc(db, 'site_settings', 'latest_content'),
+        (snap) => {
+          if (this.hasPendingLatestContentSync()) return;
+          if (!snap.exists()) {
+            // Do not wipe valid local/server/seed state from an uninitialized or offline cache snapshot
+            if (snap.metadata.fromCache) return;
+            if (hadFirestoreDoc) {
+              hadFirestoreDoc = false;
+              this.setCachedLatestNewContent(null);
+              onLatestContent(null);
+              return;
+            }
+            const existingLocal = this.getLatestNewContent();
+            if (existingLocal) {
+              onLatestContent(existingLocal);
+            }
+            return;
+          }
+          hadFirestoreDoc = true;
+          const mapped = this.mapFirestoreLatestContent(snap.data());
+          if (
+            mapped &&
+            (REMOVED_ITEM_IDS.has(mapped.latestNewContentId) ||
+              this.isSupersededBundledLatest(mapped))
+          ) {
+            const fallback = this.getFallbackSeedLatestNewContent();
+            this.setCachedLatestNewContent(fallback);
+            onLatestContent(fallback);
+            return;
+          }
+          this.setCachedLatestNewContent(mapped);
+          onLatestContent(mapped);
+        },
+        (err) => {
+          console.warn('Firestore latest_content snapshot warning:', err);
+        }
+      );
+    } catch {
+      return () => {};
+    }
   }
 
   public readonly clientId: string =
@@ -2167,28 +2765,73 @@ class StorageService {
       return onSnapshot(
         q,
         async (snap) => {
+          if (snap.metadata.fromCache && snap.docs.length === 0) {
+            return;
+          }
+
           const items = await this.hydrateFirestoreDocs(snap.docs);
 
           const itemIds = new Set(items.map((i) => i.id));
           for (const id of itemIds) {
+            this.pendingServerCustomItems.delete(id);
             if (BUNDLED_ADDON_IDS.has(id)) {
-              addIdToLocalStorageSet(SEEN_FS_ADDON_STORAGE_KEY, id);
+              markBundledAddonConfirmedInFirestore(id);
               this.pendingAddonItems.delete(id);
             }
           }
 
+          const bundledDefaults = this.getBundledDefaultItems();
+          const bundledMap = new Map(bundledDefaults.map((b) => [b.id, b]));
+          const deletedAddons = readIdSetFromLocalStorage(DELETED_ADDON_STORAGE_KEY);
+          const pendingDeletes = readIdSetFromLocalStorage(PENDING_DELETES_STORAGE_KEY);
+          const seenFsAddons = readIdSetFromLocalStorage(SEEN_FS_ADDON_STORAGE_KEY);
+          let hasNewAddonInSnapshot = false;
+
+          if (items.length > 0) {
+            for (const candidate of bundledDefaults) {
+              if (!BUNDLED_ADDON_IDS.has(candidate.id)) continue;
+              if (
+                !itemIds.has(candidate.id) &&
+                !deletedAddons.has(candidate.id) &&
+                !pendingDeletes.has(candidate.id) &&
+                !isSeenSuppressionActive(candidate.id, seenFsAddons)
+              ) {
+                items.push(candidate);
+                itemIds.add(candidate.id);
+                this.pendingAddonItems.set(candidate.id, candidate);
+                hasNewAddonInSnapshot = true;
+              }
+            }
+          }
+
           if (this.pendingAddonItems.size > 0) {
-            const deletedAddons = readIdSetFromLocalStorage(DELETED_ADDON_STORAGE_KEY);
-            const seenFsAddons = readIdSetFromLocalStorage(SEEN_FS_ADDON_STORAGE_KEY);
             for (const [addonId, addonItem] of this.pendingAddonItems.entries()) {
-              if (!itemIds.has(addonId) && !deletedAddons.has(addonId) && !seenFsAddons.has(addonId)) {
+              if (
+                !itemIds.has(addonId) &&
+                !deletedAddons.has(addonId) &&
+                !pendingDeletes.has(addonId) &&
+                !isSeenSuppressionActive(addonId, seenFsAddons)
+              ) {
                 items.push(addonItem);
                 itemIds.add(addonId);
               }
             }
           }
 
-          const bundledMap = new Map(this.getBundledDefaultItems().map((b) => [b.id, b]));
+          if (this.pendingServerCustomItems.size > 0) {
+            for (const [customId, customItem] of this.pendingServerCustomItems.entries()) {
+              if (
+                !itemIds.has(customId) &&
+                !deletedAddons.has(customId) &&
+                !pendingDeletes.has(customId)
+              ) {
+                items.push(customItem);
+                itemIds.add(customId);
+                hasNewAddonInSnapshot = true;
+              }
+            }
+          }
+
           for (let idx = 0; idx < items.length; idx++) {
             const bundled = findMatchingBundledAddon(items[idx], bundledMap);
             if (bundled && shouldUpgradeBundledAddon(items[idx], bundled)) {
@@ -2201,7 +2844,12 @@ class StorageService {
                       order: items[idx].order ?? bundled.order,
                       createdAt: items[idx].createdAt ?? bundled.createdAt,
                     };
+              hasNewAddonInSnapshot = true;
             }
+          }
+
+          if (hasNewAddonInSnapshot && isFirebaseAdminSignedIn()) {
+            this.ensureCatalogSeededToFirestore().catch(() => {});
           }
 
           items.sort((a, b) => (a.order || 0) - (b.order || 0));

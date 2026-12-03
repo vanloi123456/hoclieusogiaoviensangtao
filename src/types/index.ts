@@ -22,6 +22,9 @@ export interface ContentItem {
 
   // Custom AI credit cost per item (used in Ứng dụng Tiện ích / management)
   creditCost?: number;
+
+  // Custom default license duration in months per item (used in Ứng dụng Tiện ích / management)
+  defaultLicenseMonths?: number;
 }
 
 export type UserRole = 'guest' | 'teacher' | 'admin';
@@ -37,10 +40,19 @@ export const CREDIT_COST_ACCESS = CREDIT_COST_STANDARD_ACCESS;
 export const MIN_CREDIT_COST = CREDIT_COST_STANDARD_ACCESS;
 export const APP_LAUNCH_CREDIT_COST = CREDIT_COST_STANDARD_ACCESS;
 export const MAX_CUSTOM_CREDIT_COST = 100000;
+export const MIN_CUSTOM_LICENSE_MONTHS = 1;
+export const MAX_CUSTOM_LICENSE_MONTHS = 120;
 
 export function normalizeCreditCost(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
   return Math.max(0, Math.min(MAX_CUSTOM_CREDIT_COST, Math.floor(value)));
+}
+
+export function normalizeLicenseMonths(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < MIN_CUSTOM_LICENSE_MONTHS) {
+    return undefined;
+  }
+  return Math.max(MIN_CUSTOM_LICENSE_MONTHS, Math.min(MAX_CUSTOM_LICENSE_MONTHS, Math.floor(value)));
 }
 
 export function getItemCreditCost(
@@ -52,6 +64,13 @@ export function getItemCreditCost(
     return normalizeCreditCost(item.creditCost) ?? 0;
   }
   return CREDIT_COST_STANDARD_ACCESS;
+}
+
+export function getItemLicenseMonths(
+  item?: Pick<ContentItem, 'zone' | 'defaultLicenseMonths'> | null
+): number | undefined {
+  if (!item || item.zone !== 'management') return undefined;
+  return normalizeLicenseMonths(item.defaultLicenseMonths);
 }
 
 export interface UserAccount {
@@ -78,3 +97,12 @@ export interface SiteBranding {
   managementAvatar?: string;
   guidesAvatar?: string;
 }
+
+export interface LatestNewContentState {
+  latestNewContentId: string;
+  latestNewContentType: ContentType | string;
+  latestNewContentZone: ZoneType | string;
+  latestNewContentCreatedAt: number;
+  updatedAt?: number;
+}
+

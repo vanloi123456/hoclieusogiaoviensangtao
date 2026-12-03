@@ -8,18 +8,24 @@ import {
   Globe,
   Edit3,
   Trash2,
+  Plus,
 } from 'lucide-react';
 import { ContentItem, UserRole, UserAccount } from '../types';
 import { processImageFile } from '../utils/image';
+import { isItemLatestNew } from '../utils/latestContent';
+import { NewContentBadge } from './NewContentBadge';
 
 interface ZoneVirtualSpacesProps {
   items: ContentItem[];
   role: UserRole;
   currentUser: UserAccount | null;
+  latestNewContentId?: string | null;
+  latestNewContentIds?: ReadonlySet<string> | string[] | string | null;
   avatarUrl?: string;
   onUploadAvatar?: (dataUrl: string) => void;
   onRemoveAvatar?: () => void;
   onSelectZone?: () => void;
+  onAddSpace?: () => void;
   onEditItem?: (item: ContentItem) => void;
   onDeleteItem?: (item: ContentItem) => void;
   onLaunchSpace: (item: ContentItem) => void;
@@ -59,10 +65,13 @@ function getVirtualSpaceIconConfig(title: string): {
 export const ZoneVirtualSpaces: React.FC<ZoneVirtualSpacesProps> = ({
   items,
   role,
+  latestNewContentId,
+  latestNewContentIds,
   avatarUrl,
   onUploadAvatar,
   onRemoveAvatar,
   onSelectZone,
+  onAddSpace,
   onEditItem,
   onDeleteItem,
   onLaunchSpace,
@@ -154,6 +163,17 @@ export const ZoneVirtualSpaces: React.FC<ZoneVirtualSpacesProps> = ({
 
             {isAdmin && (
               <div className="flex items-center gap-2 flex-wrap mt-2">
+                {onAddSpace && (
+                  <button
+                    type="button"
+                    onClick={onAddSpace}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                    title="Thêm không gian ảo 3D mới bằng mã nhúng HTML hoặc link Gemini, AI Studio, Vercel"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Thêm không gian 3D</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -200,11 +220,16 @@ export const ZoneVirtualSpaces: React.FC<ZoneVirtualSpacesProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {items.map((item) => {
             const { Icon, bgClass, textClass, borderClass } = getVirtualSpaceIconConfig(item.title);
+            const showNewBadge = isItemLatestNew(
+              item.id,
+              latestNewContentIds ?? latestNewContentId
+            );
             return (
               <div
                 key={item.id}
-                className="group bg-white/95 backdrop-blur-sm rounded-2xl border border-emerald-100/90 hover:border-emerald-300 shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all p-5 flex flex-col justify-between gap-4"
+                className="relative group bg-white/95 backdrop-blur-sm rounded-2xl border border-emerald-100/90 hover:border-emerald-300 shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all p-5 flex flex-col justify-between gap-4"
               >
+                {showNewBadge && <NewContentBadge variant="floating" />}
                 <div className="space-y-3.5">
                   <div className="flex items-start justify-between gap-3">
                     <div
@@ -212,7 +237,11 @@ export const ZoneVirtualSpaces: React.FC<ZoneVirtualSpacesProps> = ({
                     >
                       <Icon className="w-7 h-7" />
                     </div>
-                    <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                    <span
+                      className={`text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/80 ${
+                        showNewBadge ? 'mt-4 sm:mt-5' : ''
+                      }`}
+                    >
                       Không gian 3D
                     </span>
                   </div>

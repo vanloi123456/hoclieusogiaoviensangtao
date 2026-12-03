@@ -7,18 +7,31 @@ import {
   Camera,
   RotateCcw,
   Eye,
+  KeyRound,
+  CalendarClock,
+  Lock,
+  CheckCircle2,
+  Plus,
 } from 'lucide-react';
 import { ContentItem, UserRole, UserAccount } from '../types';
 import { processImageFile } from '../utils/image';
+import { useAppLicense } from '../contexts/AppLicenseContext';
+import { formatVnDate } from '../types/license';
+import { isItemLatestNew } from '../utils/latestContent';
+import { NewContentBadge } from './NewContentBadge';
 
 interface ZoneManagementSoftwareProps {
   items: ContentItem[];
   role: UserRole;
   currentUser?: UserAccount | null;
+  latestNewContentId?: string | null;
+  latestNewContentIds?: ReadonlySet<string> | string[] | string | null;
   avatarUrl?: string;
   onUploadAvatar?: (dataUrl: string) => void;
   onRemoveAvatar?: () => void;
   onSelectZone?: () => void;
+  onAddSoftware?: () => void;
+  onOpenLicenseManager?: () => void;
   onEditItem: (item: ContentItem) => void;
   onDeleteItem: (item: ContentItem) => void;
   onViewSoftware: (item: ContentItem) => void;
@@ -28,10 +41,14 @@ interface ZoneManagementSoftwareProps {
 export const ZoneManagementSoftware: React.FC<ZoneManagementSoftwareProps> = ({
   items,
   role,
+  latestNewContentId,
+  latestNewContentIds,
   avatarUrl,
   onUploadAvatar,
   onRemoveAvatar,
   onSelectZone,
+  onAddSoftware,
+  onOpenLicenseManager,
   onEditItem,
   onDeleteItem,
   onViewSoftware,
@@ -39,6 +56,7 @@ export const ZoneManagementSoftware: React.FC<ZoneManagementSoftwareProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const { getCachedLicenseForApp } = useAppLicense();
 
   const canManage = role === 'admin';
   const isAdmin = role === 'admin';
@@ -54,6 +72,75 @@ export const ZoneManagementSoftware: React.FC<ZoneManagementSoftwareProps> = ({
       setUploadError(err.message || 'Lỗi khi xử lý hình ảnh');
     }
     e.target.value = '';
+  };
+
+  const renderLicenseBadge = (item: ContentItem) => {
+    if (isAdmin) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+          <span>
+            Quản trị viên · Không giới hạn
+            {item.defaultLicenseMonths ? ` · ${item.defaultLicenseMonths} tháng` : ''}
+          </span>
+        </span>
+      );
+    }
+
+    if (role !== 'teacher') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold">
+          <KeyRound className="w-3 h-3 text-amber-600" />
+          <span>Yêu cầu đăng nhập &amp; mã kích hoạt</span>
+        </span>
+      );
+    }
+
+    const lic = getCachedLicenseForApp(item.id);
+    if (!lic) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-900 text-[11px] font-semibold">
+          <KeyRound className="w-3 h-3 text-sky-600" />
+          <span>Cần nhập mã kích hoạt</span>
+        </span>
+      );
+    }
+
+    if (lic.effectiveStatus === 'active' && lic.remainingDays > 0) {
+      const isExpiringSoon = lic.remainingDays <= 7;
+      return (
+        <span
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-bold ${
+            isExpiringSoon
+              ? 'bg-amber-50 border-amber-300 text-amber-900'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <CalendarClock
+            className={`w-3 h-3 ${isExpiringSoon ? 'text-amber-600' : 'text-emerald-600'}`}
+          />
+          <span className="tabular-nums">
+            Còn {lic.remainingDays} ngày · HSD {formatVnDate(lic.expiresAt)}
+          </span>
+        </span>
+      );
+    }
+
+    if (lic.effectiveStatus === 'expired') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-bold">
+          <Lock className="w-3 h-3 text-rose-600" />
+          <span>Đã hết hạn · Còn 0 ngày</span>
+        </span>
+      );
+    }
+
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-bold">
+        <Lock className="w-3 h-3 text-rose-600" />
+        <span>{lic.effectiveStatus === 'locked' ? 'Đang tạm khóa' : 'Đã thu hồi mã'}</span>
+      </span>
+    );
   };
 
   return (
@@ -121,12 +208,34 @@ export const ZoneManagementSoftware: React.FC<ZoneManagementSoftwareProps> = ({
               </span>
             </div>
             <p className="text-xs text-slate-600">
-              Ứng dụng tiện ích hỗ trợ giảng dạy &amp; quản lý
+              Ứng dụng tiện ích hỗ trợ giảng dạy &amp; quản lý (yêu cầu mã kích hoạt theo thời hạn)
             </p>
 
-            {/* Admin dedicated avatar action toolbar */}
+            {/* Admin dedicated avatar & license action toolbar */}
             {isAdmin && (
               <div className="flex items-center gap-2 flex-wrap mt-2">
+                {onAddSoftware && (
+                  <button
+                    type="button"
+                    onClick={onAddSoftware}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                    title="Thêm ứng dụng tiện ích mới (tự động áp dụng hệ thống mã kích hoạt & thời hạn)"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Thêm ứng dụng tiện ích</span>
+                  </button>
+                )}
+                {onOpenLicenseManager && (
+                  <button
+                    type="button"
+                    onClick={onOpenLicenseManager}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                    title="Mở trang Quản lý mã kích hoạt và gia hạn"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Quản lý mã kích hoạt</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -166,86 +275,97 @@ export const ZoneManagementSoftware: React.FC<ZoneManagementSoftwareProps> = ({
             Khu vực ứng dụng tiện ích đang trống
           </h3>
           <p className="text-xs text-slate-600 max-w-md leading-relaxed">
-            Chưa có ứng dụng tiện ích nào trong khu vực này.
+            Chưa có ứng dụng tiện ích nào trong khu vực này. Khi thêm ứng dụng vào đây, hệ thống mã kích hoạt &amp; thời hạn sử dụng sẽ tự động áp dụng.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {items.map((item) => (
+          {items.map((item) => {
+            const showNewBadge = isItemLatestNew(
+              item.id,
+              latestNewContentIds ?? latestNewContentId
+            );
+            return (
             <div
               key={item.id}
-              className="group bg-white/95 backdrop-blur-sm rounded-2xl border border-amber-100/90 hover:border-amber-300 shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all p-5 flex flex-col justify-between gap-4"
+              className="relative group bg-white/95 backdrop-blur-sm rounded-2xl border border-amber-100/90 hover:border-amber-300 shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all p-5 flex flex-col justify-between gap-4"
             >
+              {showNewBadge && <NewContentBadge variant="floating" />}
               <div className="space-y-3.5">
-                <div className="flex items-start gap-3">
+                <div className="flex items-start justify-between gap-2">
                   <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-amber-50 to-orange-100 border border-amber-200 text-amber-600 flex items-center justify-center shadow-xs shrink-0 group-hover:scale-105 transition-transform">
                     <FolderKanban className="w-6 h-6" />
                   </div>
-                </div>
-
-                  <div>
-                    <h3
-                      onClick={() => onLaunchSoftware(item)}
-                      className="text-base font-bold text-slate-900 line-clamp-2 font-display leading-snug hover:text-amber-700 cursor-pointer"
-                      title={item.title}
-                    >
-                      {item.title}
-                    </h3>
-                    {item.description && (
-                      <p className="text-xs text-slate-500 line-clamp-3 mt-1.5 leading-relaxed">
-                        {item.description}
-                      </p>
-                    )}
+                  <div className={`text-right ${showNewBadge ? 'pt-4 sm:pt-5' : ''}`}>
+                    {renderLicenseBadge(item)}
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between pt-3 border-t border-slate-100 gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onViewSoftware(item)}
-                      className="flex items-center gap-1 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
-                      title="Xem nội dung ứng dụng"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Xem</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onLaunchSoftware(item)}
-                      className="flex items-center gap-1 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
-                      title="Mở ứng dụng tiện ích"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      <span>Mở</span>
-                    </button>
-                  </div>
-
-                  {canManage && (
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onEditItem(item)}
-                        className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
-                        title="Sửa ứng dụng"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteItem(item)}
-                        className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                        title="Xóa ứng dụng này"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                <div>
+                  <h3
+                    onClick={() => onLaunchSoftware(item)}
+                    className="text-base font-bold text-slate-900 line-clamp-2 font-display leading-snug hover:text-amber-700 cursor-pointer"
+                    title={item.title}
+                  >
+                    {item.title}
+                  </h3>
+                  {item.description && (
+                    <p className="text-xs text-slate-500 line-clamp-3 mt-1.5 leading-relaxed">
+                      {item.description}
+                    </p>
                   )}
                 </div>
               </div>
-          ))}
+
+              <div className="flex items-center justify-between pt-3 border-t border-slate-100 gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onViewSoftware(item)}
+                    className="flex items-center gap-1 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+                    title="Xem nội dung ứng dụng"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Xem</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onLaunchSoftware(item)}
+                    className="flex items-center gap-1 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                    title="Mở ứng dụng tiện ích"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>Mở</span>
+                  </button>
+                </div>
+
+                {canManage && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onEditItem(item)}
+                      className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                      title="Sửa ứng dụng"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteItem(item)}
+                      className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                      title="Xóa ứng dụng này"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+            );
+          })}
         </div>
       )}
     </section>
   );
 };
+

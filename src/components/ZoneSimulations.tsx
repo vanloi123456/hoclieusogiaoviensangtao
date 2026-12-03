@@ -15,11 +15,15 @@ import {
   UserAccount,
 } from '../types';
 import { processImageFile } from '../utils/image';
+import { isItemLatestNew } from '../utils/latestContent';
+import { NewContentBadge } from './NewContentBadge';
 
 interface ZoneSimulationsProps {
   items: ContentItem[];
   role: UserRole;
   currentUser?: UserAccount | null;
+  latestNewContentId?: string | null;
+  latestNewContentIds?: ReadonlySet<string> | string[] | string | null;
   avatarUrl?: string;
   onUploadAvatar?: (dataUrl: string) => void;
   onRemoveAvatar?: () => void;
@@ -34,6 +38,8 @@ interface ZoneSimulationsProps {
 export const ZoneSimulations: React.FC<ZoneSimulationsProps> = ({
   items,
   role,
+  latestNewContentId,
+  latestNewContentIds,
   avatarUrl,
   onUploadAvatar,
   onRemoveAvatar,
@@ -200,16 +206,22 @@ export const ZoneSimulations: React.FC<ZoneSimulationsProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {items.map((item) => (
+          {items.map((item) => {
+            const showNewBadge = isItemLatestNew(
+              item.id,
+              latestNewContentIds ?? latestNewContentId
+            );
+            return (
             <div
               key={item.id}
-              className="group bg-white/95 backdrop-blur-sm rounded-2xl border border-teal-100/90 hover:border-teal-300 shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col"
+              className="relative group bg-white/95 backdrop-blur-sm rounded-2xl border border-teal-100/90 hover:border-teal-300 shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col"
             >
               {/* Hình nền trang trí thẻ Thí nghiệm mô phỏng (không hiển thị màn hình chính) */}
               <div
                 onClick={() => onLaunchSimulation(item)}
                 className="relative h-36 bg-gradient-to-br from-teal-600 via-emerald-600 to-cyan-500 overflow-hidden cursor-pointer flex items-center justify-center p-4"
               >
+                {showNewBadge && <NewContentBadge variant="inset" />}
                 {/* Họa tiết nền trang trí */}
                 <div
                   aria-hidden="true"
@@ -300,7 +312,8 @@ export const ZoneSimulations: React.FC<ZoneSimulationsProps> = ({
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

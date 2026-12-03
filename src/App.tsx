@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Home, ChevronRight, Play, Cloud, CloudOff, CheckCircle2, RefreshCw, X } from 'lucide-react';
 import { LeftSidebar } from './components/LeftSidebar';
 import { ControlDeck } from './components/ControlDeck';
@@ -22,6 +22,13 @@ import { RedeemCodeModal } from './components/RedeemCodeModal';
 import { ContentViewModal } from './components/ContentViewModal';
 import { AboutPage } from './components/AboutPage';
 import { AuthorPage } from './components/AuthorPage';
+import { ActivationCodeModal, LicenseExpiredModal } from './components/LicenseGuardModals';
+import {
+  AppLicenseProvider,
+  isProtectedUtilityZone,
+  useAppLicense,
+} from './contexts/AppLicenseContext';
+import { LicenseCheckResult } from './types/license';
 
 // Storage, Auth, Routing & Firebase
 import { storageService } from './services/storage';
@@ -42,6 +49,8 @@ import {
 } from './utils/routing';
 import {
   ContentItem,
+  ContentType,
+  LatestNewContentState,
   UserRole,
   UserAccount,
   ZoneType,
@@ -50,12 +59,56 @@ import {
   MIN_CREDIT_COST,
   getItemCreditCost,
   normalizeCreditCost,
+  normalizeLicenseMonths,
 } from './types';
+import {
+  buildLatestNewContentState,
+  findFallbackSameDayLatestContent,
+  generateUniqueContentId,
+  normalizeLatestNewContent,
+  resolveLatestNewContentIds,
+} from './utils/latestContent';
 
 export default function App() {
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() => authService.getCurrentUser());
+  const [role, setRole] = useState<UserRole>(() => authService.getCurrentRole());
+
+  return (
+    <AppLicenseProvider currentUser={currentUser} role={role}>
+      <AppContent
+        currentUser={currentUser}
+        setCurrentUser={setCurrentUser}
+        role={role}
+        setRole={setRole}
+      />
+    </AppLicenseProvider>
+  );
+}
+
+interface AppContentProps {
+  currentUser: UserAccount | null;
+  setCurrentUser: React.Dispatch<React.SetStateAction<UserAccount | null>>;
+  role: UserRole;
+  setRole: React.Dispatch<React.SetStateAction<UserRole>>;
+}
+
+function AppContent({
+  currentUser,
+  setCurrentUser,
+  role,
+  setRole,
+}: AppContentProps) {
+  const { verifyAppAccess, dbConfigured, setupCode, missingVars } = useAppLicense();
   const [items, setItems] = useState<ContentItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [backdropFailed, setBackdropFailed] = useState<boolean>(false);
+  const [latestNewContent, setLatestNewContent] = useState<LatestNewContentState | null>(() =>
+    storageService.getLatestNewContent()
+  );
+  const activeLatestNewContentIds = useMemo(
+    () => resolveLatestNewContentIds(items, latestNewContent),
+    [items, latestNewContent]
+  );
 
   // Site branding (avatars for home and zones uploaded by admin)
   const [branding, setBranding] = useState<SiteBranding>(() => storageService.getBranding());
@@ -66,11 +119,11 @@ export default function App() {
   };
 
   // Authentication & Role states
-  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() => authService.getCurrentUser());
-  const [role, setRole] = useState<UserRole>(() => authService.getCurrentRole());
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isAdminPanelOpen, setIsAdminPanelOpen] = useState(false);
-  const [adminPanelTab, setAdminPanelTab] = useState<'teachers' | 'pricing' | 'branding'>('teachers');
+  const [adminPanelTab, setAdminPanelTab] = useState<
+    'teachers' | 'licenses' | 'pricing' | 'branding'
+  >('teachers');
   const [isCloudConnected, setIsCloudConnected] = useState<boolean>(() =>
     storageService.isCloudAdminConnected()
   );
@@ -97,8 +150,18 @@ export default function App() {
     opener: (item: ContentItem) => void;
   } | null>(null);
 
+  // Utility zone license activation / expiration lock modals
+  const [licensePrompt, setLicensePrompt] = useState<{
+    mode: 'activate' | 'locked';
+    item: ContentItem;
+    action: CreditActionType;
+    opener: (item: ContentItem) => void;
+    checkResult?: LicenseCheckResult;
+  } | null>(null);
+  const [isRecheckingLicense, setIsRecheckingLicense] = useState(false);
+
   const handleOpenAdminPanel = (
-    tab: 'teachers' | 'pricing' | 'branding' = 'teachers'
+    tab: 'teachers' | 'licenses' | 'pricing' | 'branding' = 'teachers'
   ) => {
     setAdminPanelTab(tab);
     setIsAdminPanelOpen(true);
@@ -158,19 +221,21 @@ export default function App() {
       })
       .filter((item: any) => item.zone !== 'videos');
 
-  // Load items and branding from permanent server storage on mount
+  // Load items, branding, and latest-new badge metadata from permanent server storage on mount
   useEffect(() => {
     async function initStorage() {
       try {
-        const [storedItems, serverBranding] = await Promise.all([
+        const [storedItems, serverBranding, serverLatestNew] = await Promise.all([
           storageService.getAllItems(),
           storageService.fetchBrandingFromServer(),
+          storageService.fetchLatestNewContentFromServer(),
         ]);
         setItems(normalizeItems(storedItems));
 
         if (serverBranding && Object.keys(serverBranding).length > 0) {
           setBranding(serverBranding);
         }
+        setLatestNewContent(serverLatestNew);
       } catch (err) {
         console.error('Failed to load items from server storage:', err);
       } finally {
@@ -186,6 +251,8 @@ export default function App() {
     const unsubscribeFsBranding = storageService.subscribeBrandingRealtime((latestBranding) => {
       setBranding(latestBranding);
     });
+    const unsubscribeFsLatestContent =
+      storageService.subscribeLatestNewContentRealtime(setLatestNewContent);
 
     const onFullscreenChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
@@ -194,17 +261,60 @@ export default function App() {
     return () => {
       unsubscribeFsItems();
       unsubscribeFsBranding();
+      unsubscribeFsLatestContent();
       document.removeEventListener('fullscreenchange', onFullscreenChange);
     };
   }, []);
 
-  // Track pending Cloud Firestore sync count
+  // Track pending Cloud Firestore sync count & auto-flush whenever connected/online/focused
   useEffect(() => {
     setPendingSyncCount(storageService.getPendingCloudSyncCount());
     return storageService.subscribeSyncStatus(() => {
       setPendingSyncCount(storageService.getPendingCloudSyncCount());
     });
   }, []);
+
+  useEffect(() => {
+    if (!isCloudConnected) return;
+    let cancelled = false;
+
+    const autoFlush = async () => {
+      if (cancelled || !authService.isFirebaseAdminConnected()) return;
+      if (storageService.getPendingCloudSyncCount() === 0) return;
+      try {
+        const res = await storageService.syncPendingToFirestore();
+        if (!cancelled && (res.syncedUpserts > 0 || res.syncedDeletes > 0 || res.syncedBranding)) {
+          const [latestItems, latestNew] = await Promise.all([
+            storageService.getAllItems(),
+            storageService.fetchLatestNewContentFromServer(),
+          ]);
+          if (!cancelled) {
+            setItems(normalizeItems(latestItems));
+            setLatestNewContent(latestNew);
+          }
+        }
+      } catch {}
+    };
+
+    if (pendingSyncCount > 0) {
+      autoFlush();
+    }
+
+    const onReconnectOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        autoFlush();
+      }
+    };
+    window.addEventListener('online', autoFlush);
+    window.addEventListener('focus', onReconnectOrFocus);
+    document.addEventListener('visibilitychange', onReconnectOrFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', autoFlush);
+      window.removeEventListener('focus', onReconnectOrFocus);
+      document.removeEventListener('visibilitychange', onReconnectOrFocus);
+    };
+  }, [isCloudConnected, pendingSyncCount]);
 
   // Listen to Firebase Auth state & sync user profile on boot/login (including redirect return on Vercel)
   useEffect(() => {
@@ -217,14 +327,16 @@ export default function App() {
           setRole(authService.getCurrentRole());
           if (redirectRes.user.role === 'admin' && authService.isFirebaseAdminConnected()) {
             await storageService.ensureCatalogSeededToFirestore().catch(() => {});
-            const [latestItems, latestBranding] = await Promise.all([
+            const [latestItems, latestBranding, latestNew] = await Promise.all([
               storageService.getAllItems(),
               storageService.fetchBrandingFromServer(),
+              storageService.fetchLatestNewContentFromServer(),
             ]);
             setItems(normalizeItems(latestItems));
             if (latestBranding && Object.keys(latestBranding).length > 0) {
               setBranding(latestBranding);
             }
+            setLatestNewContent(latestNew);
           }
         }
       })
@@ -243,14 +355,16 @@ export default function App() {
             setRole(authService.getCurrentRole());
             if (synced.user.role === 'admin' && authService.isFirebaseAdminConnected()) {
               await storageService.ensureCatalogSeededToFirestore().catch(() => {});
-              const [latestItems, latestBranding] = await Promise.all([
+              const [latestItems, latestBranding, latestNew] = await Promise.all([
                 storageService.getAllItems(),
                 storageService.fetchBrandingFromServer(),
+                storageService.fetchLatestNewContentFromServer(),
               ]);
               setItems(normalizeItems(latestItems));
               if (latestBranding && Object.keys(latestBranding).length > 0) {
                 setBranding(latestBranding);
               }
+              setLatestNewContent(latestNew);
             }
           }
         } catch (err) {
@@ -398,6 +512,8 @@ export default function App() {
         } catch {}
       } else if (ev.type === 'branding_updated' && ev.branding) {
         setBranding(ev.branding);
+      } else if (ev.type === 'latest_content_updated') {
+        setLatestNewContent(normalizeLatestNewContent(ev.latestContent));
       } else if (
         ev.type === 'teachers_updated' &&
         currentUser &&
@@ -692,8 +808,16 @@ export default function App() {
     if (user?.role === 'admin' && authService.isFirebaseAdminConnected()) {
       try {
         await storageService.ensureCatalogSeededToFirestore().catch(() => {});
-        const latest = await storageService.getAllItems();
+        const [latest, latestBranding, latestNew] = await Promise.all([
+          storageService.getAllItems(),
+          storageService.fetchBrandingFromServer(),
+          storageService.fetchLatestNewContentFromServer(),
+        ]);
         setItems(normalizeItems(latest));
+        if (latestBranding && Object.keys(latestBranding).length > 0) {
+          setBranding(latestBranding);
+        }
+        setLatestNewContent(latestNew);
       } catch (err) {
         console.error('Failed to sync catalog after admin sign-in:', err);
       }
@@ -723,14 +847,16 @@ export default function App() {
         }
         const flushRes = await storageService.syncPendingToFirestore();
         await storageService.ensureCatalogSeededToFirestore().catch(() => {});
-        const [latestItems, latestBranding] = await Promise.all([
+        const [latestItems, latestBranding, latestNew] = await Promise.all([
           storageService.getAllItems(),
           storageService.fetchBrandingFromServer(),
+          storageService.fetchLatestNewContentFromServer(),
         ]);
         setItems(normalizeItems(latestItems));
         if (latestBranding && Object.keys(latestBranding).length > 0) {
           setBranding(latestBranding);
         }
+        setLatestNewContent(latestNew);
         const totalSynced = flushRes.syncedUpserts + flushRes.syncedDeletes + (flushRes.syncedBranding ? 1 : 0);
         showCloudNotice(
           'success',
@@ -761,8 +887,12 @@ export default function App() {
     setIsSyncingCloud(true);
     try {
       const flushRes = await storageService.syncPendingToFirestore();
-      const latestItems = await storageService.getAllItems();
+      const [latestItems, latestNew] = await Promise.all([
+        storageService.getAllItems(),
+        storageService.fetchLatestNewContentFromServer(),
+      ]);
       setItems(normalizeItems(latestItems));
+      setLatestNewContent(latestNew);
       if (flushRes.failedCount === 0) {
         showCloudNotice(
           'success',
@@ -840,6 +970,37 @@ export default function App() {
       return;
     }
 
+    // Server-authoritative license verification EXCLUSIVELY for "Ứng dụng Tiện ích" (zone === 'management')
+    // Must execute BEFORE deducting any AI credits or rendering the protected utility app.
+    if (isProtectedUtilityZone(item)) {
+      const checkRes = await verifyAppAccess(item);
+      if (!checkRes.allowed) {
+        if (checkRes.reason === 'UNAUTHENTICATED') {
+          setPendingLaunch({ type: 'item', item, action, opener: onAuthorizedOpen });
+          handleOpenAuth();
+          return;
+        }
+        if (checkRes.reason === 'NEEDS_ACTIVATION') {
+          setLicensePrompt({
+            mode: 'activate',
+            item,
+            action,
+            opener: onAuthorizedOpen,
+            checkResult: checkRes,
+          });
+          return;
+        }
+        setLicensePrompt({
+          mode: 'locked',
+          item,
+          action,
+          opener: onAuthorizedOpen,
+          checkResult: checkRes,
+        });
+        return;
+      }
+    }
+
     try {
       const res = await authService.consumeCreditsForApp(activeUser, action, item);
       setCurrentUser(res.user);
@@ -883,6 +1044,13 @@ export default function App() {
   };
 
   // Content Handlers: Chỉ Quản trị viên có quyền thêm/sửa/xóa nội dung
+  const handleOpenAddModal = (zone: ZoneType) => {
+    if (!isAdmin) return;
+    setTargetZone(zone);
+    setEditingItem(null);
+    setIsAddEditModalOpen(true);
+  };
+
   const handleOpenEditModal = (item: ContentItem) => {
     if (!isAdmin) return;
     setTargetZone(item.zone);
@@ -897,10 +1065,20 @@ export default function App() {
 
   const handleConfirmDelete = async () => {
     if (!isAdmin || !itemToDelete) return;
+    const deletedId = itemToDelete.id;
     try {
-      const res = await storageService.deleteItem(itemToDelete.id);
-      setItems((prev) => prev.filter((i) => i.id !== itemToDelete.id));
-      if (selectedItem?.id === itemToDelete.id) {
+      const res = await storageService.deleteItem(deletedId);
+      const remainingItems = items.filter((i) => i.id !== deletedId);
+      setItems(remainingItems);
+      if (latestNewContent?.latestNewContentId === deletedId) {
+        const fallbackSameDay = findFallbackSameDayLatestContent(
+          remainingItems,
+          deletedId,
+          latestNewContent
+        );
+        setLatestNewContent(fallbackSameDay);
+      }
+      if (selectedItem?.id === deletedId) {
         setSelectedItem(null);
       }
       setItemToDelete(null);
@@ -922,6 +1100,7 @@ export default function App() {
     if (!isAdmin) return;
 
     const now = Date.now();
+    const isCreatingNew = !editingItem;
     let savedItem: ContentItem;
 
     if (editingItem) {
@@ -934,11 +1113,57 @@ export default function App() {
       if (nextZone === 'management') {
         savedItem.creditCost =
           normalizeCreditCost(data.creditCost) ?? getItemCreditCost(editingItem);
+        const hasExplicitMonths = Object.prototype.hasOwnProperty.call(
+          data,
+          'defaultLicenseMonths'
+        );
+        const nextMonths = hasExplicitMonths
+          ? normalizeLicenseMonths(data.defaultLicenseMonths)
+          : normalizeLicenseMonths(editingItem.defaultLicenseMonths);
+        if (nextMonths !== undefined) {
+          savedItem.defaultLicenseMonths = nextMonths;
+        } else {
+          delete savedItem.defaultLicenseMonths;
+        }
       } else {
         delete savedItem.creditCost;
+        delete savedItem.defaultLicenseMonths;
       }
     } else {
-      throw new Error('Chức năng thêm mới nội dung hiện đang được tắt.');
+      const nextZone: ZoneType = data.zone || targetZone || 'apps';
+      const defaultTypeByZone: Record<ZoneType, ContentType> = {
+        virtual_spaces: 'virtual_space',
+        apps: 'app',
+        games: 'game',
+        simulations: 'simulation',
+        management: 'management',
+        guides: 'guide',
+      };
+      const nextType: ContentType = data.type || defaultTypeByZone[nextZone] || 'app';
+      const newId = generateUniqueContentId(nextZone, now);
+      const maxOrder = items
+        .filter((i) => i.zone === nextZone)
+        .reduce((max, i) => Math.max(max, i.order || 0), 0);
+
+      savedItem = {
+        id: newId,
+        zone: nextZone,
+        type: nextType,
+        title: String(data.title || '').trim(),
+        description: String(data.description || '').trim(),
+        embedCode: String(data.embedCode || '').trim(),
+        order: maxOrder + 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      if (nextZone === 'management') {
+        savedItem.creditCost = normalizeCreditCost(data.creditCost) ?? 0;
+        const nextMonths = normalizeLicenseMonths(data.defaultLicenseMonths);
+        if (nextMonths !== undefined) {
+          savedItem.defaultLicenseMonths = nextMonths;
+        }
+      }
     }
 
     const res = await storageService.saveItem(savedItem);
@@ -955,15 +1180,27 @@ export default function App() {
 
     setSelectedItem(savedItem);
 
+    // Tự động chuyển nhãn "MỚI" sang duy nhất nội dung vừa được thêm mới thành công & đồng bộ lên Cloud Firestore
+    if (isCreatingNew) {
+      const nextLatest = buildLatestNewContentState(savedItem);
+      setLatestNewContent(nextLatest);
+      try {
+        const latestRes = await storageService.saveLatestNewContent(nextLatest);
+        if (res.firestoreSynced && !latestRes.firestoreSynced) {
+          await storageService.saveLatestNewContent(nextLatest).catch(() => {});
+        }
+      } catch {}
+    }
+
     if (res.firestoreSynced) {
       showCloudNotice(
         'success',
-        `Đã lưu vĩnh viễn "${savedItem.title}" và mã nhúng lên Hệ thống Đám mây — mọi máy tính & trình duyệt đều xem được.`
+        `Đã tự động lưu vĩnh viễn "${savedItem.title}" lên Cloud Firestore — mọi máy tính, trình duyệt và bản deploy Vercel đều hiển thị đồng bộ.`
       );
     } else if (res.needsGoogleCloudAuth) {
       showCloudNotice(
         'warning',
-        `Đã lưu tạm "${savedItem.title}" trên máy này. Vui lòng nhấn "Kết nối Google Đám mây" để lưu vĩnh viễn cho mọi máy tính & trình duyệt khác.`
+        `Đã lưu tạm "${savedItem.title}" trên máy này. Nhấn "Kết nối Google Đám mây" để đồng bộ vĩnh viễn lên Cloud Firestore cho mọi trình duyệt và thiết bị.`
       );
     }
   };
@@ -992,6 +1229,81 @@ export default function App() {
       showCloudNotice(
         'warning',
         `Đã lưu tạm giá mới cho "${updatedItem.title}". Hãy kết nối Google Đám mây để đồng bộ đa thiết bị.`
+      );
+    }
+  };
+
+  const handleUpdateManagementItemSettings = async (
+    item: ContentItem,
+    nextCost: number,
+    nextMonths?: number
+  ) => {
+    if (!isAdmin) return;
+    const sanitizedCost = normalizeCreditCost(nextCost) ?? 0;
+    const sanitizedMonths = normalizeLicenseMonths(nextMonths);
+    const updatedItem: ContentItem = {
+      ...item,
+      creditCost: sanitizedCost,
+      updatedAt: Date.now(),
+    };
+    if (sanitizedMonths !== undefined) {
+      updatedItem.defaultLicenseMonths = sanitizedMonths;
+    } else {
+      delete updatedItem.defaultLicenseMonths;
+    }
+
+    const res = await storageService.saveItem(updatedItem);
+    setItems((prev) => prev.map((i) => (i.id === updatedItem.id ? updatedItem : i)));
+    if (selectedItem?.id === updatedItem.id) {
+      setSelectedItem(updatedItem);
+    }
+    const summaryText = `${
+      sanitizedCost === 0 ? 'Miễn phí' : `${sanitizedCost} tín dụng AI`
+    } · ${sanitizedMonths !== undefined ? `${sanitizedMonths} tháng` : 'Thời hạn tùy chọn'}`;
+    if (res.firestoreSynced) {
+      showCloudNotice(
+        'success',
+        `Đã cập nhật cài đặt "${updatedItem.title}" (${summaryText}) trên Cloud Firestore.`
+      );
+    } else if (res.needsGoogleCloudAuth) {
+      showCloudNotice(
+        'warning',
+        `Đã lưu tạm cài đặt "${updatedItem.title}" (${summaryText}). Hãy kết nối Google Đám mây để đồng bộ đa thiết bị.`
+      );
+    }
+  };
+
+  const handleUpdateManagementItemLicenseMonths = async (
+    item: ContentItem,
+    nextMonths?: number
+  ) => {
+    if (!isAdmin) return;
+    const sanitizedMonths = normalizeLicenseMonths(nextMonths);
+    const updatedItem: ContentItem = {
+      ...item,
+      updatedAt: Date.now(),
+    };
+    if (sanitizedMonths !== undefined) {
+      updatedItem.defaultLicenseMonths = sanitizedMonths;
+    } else {
+      delete updatedItem.defaultLicenseMonths;
+    }
+
+    const res = await storageService.saveItem(updatedItem);
+    setItems((prev) => prev.map((i) => (i.id === updatedItem.id ? updatedItem : i)));
+    if (selectedItem?.id === updatedItem.id) {
+      setSelectedItem(updatedItem);
+    }
+    const label = sanitizedMonths !== undefined ? `${sanitizedMonths} tháng` : 'Tùy chọn';
+    if (res.firestoreSynced) {
+      showCloudNotice(
+        'success',
+        `Đã lưu thời hạn sử dụng của "${updatedItem.title}" (${label}) lên Cloud Firestore.`
+      );
+    } else if (res.needsGoogleCloudAuth) {
+      showCloudNotice(
+        'warning',
+        `Đã lưu tạm thời hạn "${updatedItem.title}" (${label}). Hãy kết nối Google Đám mây để đồng bộ đa thiết bị.`
       );
     }
   };
@@ -1346,13 +1658,13 @@ export default function App() {
 
         {cloudNotice && (
           <div
-            className={`p-3.5 rounded-2xl border shadow-xs flex items-center justify-between gap-3 text-xs font-medium ${
+            className={`p-3.5 rounded-2xl border shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs font-medium ${
               cloudNotice.type === 'success'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                 : 'bg-amber-50 border-amber-200 text-amber-900'
             }`}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {cloudNotice.type === 'success' ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               ) : (
@@ -1360,14 +1672,26 @@ export default function App() {
               )}
               <span>{cloudNotice.text}</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setCloudNotice(null)}
-              className="p-1 rounded-lg hover:bg-black/5 cursor-pointer shrink-0"
-              aria-label="Đóng thông báo"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {isAdmin && cloudNotice.type === 'warning' && !isCloudConnected && (
+                <button
+                  type="button"
+                  onClick={handleConnectCloudAdmin}
+                  disabled={isSyncingCloud}
+                  className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {isSyncingCloud ? 'Đang kết nối...' : 'Kết nối Google Đám mây'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCloudNotice(null)}
+                className="p-1 rounded-lg hover:bg-black/5 cursor-pointer shrink-0"
+                aria-label="Đóng thông báo"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -1386,7 +1710,9 @@ export default function App() {
               items={virtualSpaceItems}
               role={role}
               currentUser={currentUser}
+              latestNewContentIds={activeLatestNewContentIds}
               onSelectZone={() => navigateToZone('virtual_spaces')}
+              onAddSpace={() => handleOpenAddModal('virtual_spaces')}
               onEditItem={handleOpenEditModal}
               onDeleteItem={handlePromptDelete}
               avatarUrl={branding.virtualSpacesAvatar}
@@ -1406,8 +1732,10 @@ export default function App() {
               items={appItems}
               role={role}
               currentUser={currentUser}
+              latestNewContentIds={activeLatestNewContentIds}
               onOpenAuth={handleOpenAuth}
               onSelectZone={() => navigateToZone('apps')}
+              onAddApp={() => handleOpenAddModal('apps')}
               onEditItem={handleOpenEditModal}
               onDeleteItem={handlePromptDelete}
               avatarUrl={branding.appsAvatar}
@@ -1425,7 +1753,9 @@ export default function App() {
               items={gameItems}
               role={role}
               currentUser={currentUser}
+              latestNewContentIds={activeLatestNewContentIds}
               onSelectZone={() => navigateToZone('games')}
+              onAddGame={() => handleOpenAddModal('games')}
               avatarUrl={branding.gamesAvatar}
               onUploadAvatar={(url) => handleUpdateBranding({ ...branding, gamesAvatar: url })}
               onRemoveAvatar={() => {
@@ -1444,7 +1774,9 @@ export default function App() {
               items={simItems}
               role={role}
               currentUser={currentUser}
+              latestNewContentIds={activeLatestNewContentIds}
               onSelectZone={() => navigateToZone('simulations')}
+              onAddSimulation={() => handleOpenAddModal('simulations')}
               avatarUrl={branding.simsAvatar}
               onUploadAvatar={(url) => handleUpdateBranding({ ...branding, simsAvatar: url })}
               onRemoveAvatar={() => {
@@ -1467,7 +1799,10 @@ export default function App() {
               items={managementItems}
               role={role}
               currentUser={currentUser}
+              latestNewContentIds={activeLatestNewContentIds}
               onSelectZone={() => navigateToZone('management')}
+              onAddSoftware={() => handleOpenAddModal('management')}
+              onOpenLicenseManager={() => handleOpenAdminPanel('licenses')}
               avatarUrl={branding.managementAvatar}
               onUploadAvatar={(url) =>
                 handleUpdateBranding({ ...branding, managementAvatar: url })
@@ -1490,7 +1825,9 @@ export default function App() {
               items={guideItems}
               role={role}
               currentUser={currentUser}
+              latestNewContentIds={activeLatestNewContentIds}
               onSelectZone={() => navigateToZone('guides')}
+              onAddGuide={() => handleOpenAddModal('guides')}
               avatarUrl={branding.guidesAvatar}
               onUploadAvatar={(url) =>
                 handleUpdateBranding({ ...branding, guidesAvatar: url })
@@ -1546,6 +1883,8 @@ export default function App() {
         defaultZone={targetZone}
         editingItem={editingItem}
         isCloudConnected={isCloudConnected}
+        isSyncingCloud={isSyncingCloud}
+        onConnectCloud={handleConnectCloudAdmin}
         onSave={handleSaveItem}
         onClose={() => {
           setIsAddEditModalOpen(false);
@@ -1656,6 +1995,8 @@ export default function App() {
         onUpdateBranding={handleUpdateBranding}
         managementItems={managementItems}
         onUpdateItemCreditCost={handleUpdateManagementItemPrice}
+        onUpdateItemSettings={handleUpdateManagementItemSettings}
+        onUpdateItemLicenseMonths={handleUpdateManagementItemLicenseMonths}
         contentCounts={{
           virtualSpaces: virtualSpaceItems.length,
           apps: appItems.length,
@@ -1664,6 +2005,66 @@ export default function App() {
           management: managementItems.length,
           guides: guideItems.length,
         }}
+      />
+
+      <ActivationCodeModal
+        isOpen={Boolean(licensePrompt && licensePrompt.mode === 'activate')}
+        item={licensePrompt?.item || null}
+        currentUser={currentUser}
+        dbConfigured={licensePrompt?.checkResult?.dbConfigured ?? dbConfigured}
+        setupCode={licensePrompt?.checkResult?.code ?? setupCode}
+        missingVars={missingVars}
+        onActivated={async () => {
+          const next = licensePrompt;
+          setLicensePrompt(null);
+          if (next) {
+            await handleLaunchContentWithCredits(
+              next.item,
+              next.action,
+              next.opener,
+              currentUser || undefined
+            );
+          }
+        }}
+        onClose={() => setLicensePrompt(null)}
+      />
+
+      <LicenseExpiredModal
+        isOpen={Boolean(licensePrompt && licensePrompt.mode === 'locked')}
+        item={licensePrompt?.item || null}
+        checkResult={licensePrompt?.checkResult || null}
+        isRechecking={isRecheckingLicense}
+        onRecheck={async () => {
+          if (!licensePrompt) return;
+          setIsRecheckingLicense(true);
+          try {
+            const res = await verifyAppAccess(licensePrompt.item);
+            if (res.allowed) {
+              const next = licensePrompt;
+              setLicensePrompt(null);
+              await handleLaunchContentWithCredits(
+                next.item,
+                next.action,
+                next.opener,
+                currentUser || undefined
+              );
+            } else if (res.reason === 'NEEDS_ACTIVATION') {
+              setLicensePrompt((prev) =>
+                prev ? { ...prev, mode: 'activate', checkResult: res } : null
+              );
+            } else {
+              setLicensePrompt((prev) =>
+                prev ? { ...prev, checkResult: res } : null
+              );
+            }
+          } finally {
+            setIsRecheckingLicense(false);
+          }
+        }}
+        onEnterDifferentCode={() =>
+          setLicensePrompt((prev) => (prev ? { ...prev, mode: 'activate' } : null))
+        }
+        onClose={() => setLicensePrompt(null)}
       />
     </div>
   );

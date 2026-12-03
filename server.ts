@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { handleVietnameseTts, setTtsCorsHeaders } from './api/_lib/ttsEngine.ts';
+import { handleLicenseApiRequest } from './api/_lib/licenseEngine.ts';
 import robotsHandler from './api/robots.ts';
 import sitemapHandler from './api/sitemap.ts';
 
@@ -48,6 +49,12 @@ const DATA_DIR = path.resolve(__dirname, 'data');
 const TEACHERS_FILE = path.join(DATA_DIR, 'teachers.json');
 const PUBLIC_SEED_TEACHERS_FILE = path.resolve(__dirname, 'public', 'seed-teachers.json');
 const BRANDING_FILE = path.join(DATA_DIR, 'branding.json');
+const LATEST_CONTENT_FILE = path.join(DATA_DIR, 'latest_content.json');
+const PUBLIC_SEED_LATEST_CONTENT_FILE = path.resolve(
+  __dirname,
+  'public',
+  'seed-latest-content.json'
+);
 const ITEMS_FILE = path.join(DATA_DIR, 'items.json');
 const PUBLIC_SEED_ITEMS_FILE = path.resolve(__dirname, 'public', 'seed-items.json');
 const TEACHER_APP_DATA_FILE = path.join(DATA_DIR, 'teacher_app_data.json');
@@ -101,19 +108,45 @@ const REMOVED_SERVER_ITEM_IDS = new Set([
   'item_keoco_kienthuc_restored',
   'item_lophocao3d_v2_gvsangtao',
   'item_taovideotuongtac_gemini',
+  'item_caucachondapan_vercel',
 ]);
 
 function isRemovedServerItem(item: any): boolean {
   if (!item || typeof item !== 'object') return true;
   const id = String(item.id || '').trim();
   if (REMOVED_SERVER_ITEM_IDS.has(id)) return true;
+  if (
+    id === 'item_trochoicauca_vercel' ||
+    id === 'item_taosachlattrangdientu_vercel' ||
+    id === 'item_duavitgoiten_vercel' ||
+    id === 'item_vongxoaytritue_vercel' ||
+    id === 'item_vuotchuongngaivattimkhobau_vercel'
+  ) {
+    return false;
+  }
   const haystack = `${item.title || ''} ${item.description || ''} ${item.embedCode || ''}`
     .trim()
     .toLowerCase();
+  if (
+    haystack.includes('caucachondapan.vercel.app') ||
+    (haystack.includes('trò chơi câu cá') && haystack.includes('chinh phục tri thức'))
+  ) {
+    return true;
+  }
+  if (
+    haystack.includes('trochoicauca.vercel.app') ||
+    haystack.includes('taosachlattrangdientu.vercel.app') ||
+    haystack.includes('tạo sách lật trang') ||
+    haystack.includes('duavitgoiten-black.vercel.app') ||
+    haystack.includes('vongxoaytritue.vercel.app') ||
+    haystack.includes('vuotchuongngaivattimkhobau.vercel.app')
+  ) {
+    return false;
+  }
   return (
     haystack.includes('kéo co kiến thức') ||
     haystack.includes('kéo co - chinh phục') ||
-    haystack.includes('chinh phục tri thức') ||
+    (haystack.includes('kéo co') && haystack.includes('chinh phục tri thức')) ||
     haystack.includes('tạo video tương tác') ||
     haystack.includes('9mdkwxqfrthn')
   );
@@ -268,6 +301,76 @@ function saveStoredBranding(data: any): void {
     fs.writeFileSync(BRANDING_FILE, JSON.stringify(data, null, 2), 'utf-8');
   } catch (err) {
     console.error('Error writing branding.json:', err);
+  }
+}
+
+interface StoredLatestContent {
+  latestNewContentId: string;
+  latestNewContentType: string;
+  latestNewContentZone: string;
+  latestNewContentCreatedAt: number;
+  updatedAt: number;
+}
+
+function getVnDayKey(timestampMs: unknown): string | null {
+  const num = Number(timestampMs);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  try {
+    return new Date(num + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  } catch {
+    return null;
+  }
+}
+
+function getStoredLatestContent(): StoredLatestContent | null {
+  try {
+    if (!fs.existsSync(LATEST_CONTENT_FILE)) return null;
+    const raw = JSON.parse(fs.readFileSync(LATEST_CONTENT_FILE, 'utf-8'));
+    if (!raw || typeof raw !== 'object') return null;
+    const id = typeof raw.latestNewContentId === 'string' ? raw.latestNewContentId.trim() : '';
+    const type = typeof raw.latestNewContentType === 'string' ? raw.latestNewContentType.trim() : '';
+    const zone = typeof raw.latestNewContentZone === 'string' ? raw.latestNewContentZone.trim() : '';
+    if (!id || !type || !zone) return null;
+    return {
+      latestNewContentId: id.slice(0, 128),
+      latestNewContentType: type.slice(0, 64),
+      latestNewContentZone: zone.slice(0, 64),
+      latestNewContentCreatedAt: Number.isFinite(Number(raw.latestNewContentCreatedAt))
+        ? Math.max(0, Math.floor(Number(raw.latestNewContentCreatedAt)))
+        : 0,
+      updatedAt: Number.isFinite(Number(raw.updatedAt))
+        ? Math.max(0, Math.floor(Number(raw.updatedAt)))
+        : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredLatestContent(data: StoredLatestContent | null): void {
+  try {
+    if (!data) {
+      if (fs.existsSync(LATEST_CONTENT_FILE)) {
+        fs.unlinkSync(LATEST_CONTENT_FILE);
+      }
+    } else {
+      fs.writeFileSync(LATEST_CONTENT_FILE, JSON.stringify(data, null, 2), 'utf-8');
+    }
+  } catch (err) {
+    console.error('Error writing latest_content.json:', err);
+  }
+  try {
+    const publicDir = path.dirname(PUBLIC_SEED_LATEST_CONTENT_FILE);
+    if (!fs.existsSync(publicDir)) {
+      fs.mkdirSync(publicDir, { recursive: true });
+    }
+    fs.writeFileSync(
+      PUBLIC_SEED_LATEST_CONTENT_FILE,
+      JSON.stringify(data || null, null, 2),
+      'utf-8'
+    );
+  } catch (err) {
+    console.warn('Error syncing public/seed-latest-content.json:', err);
   }
 }
 
@@ -1278,6 +1381,65 @@ async function startServer() {
     }
   });
 
+  // 9b. Latest New Content Badge Metadata (Single global newest item across all zones)
+  app.get('/api/latest-content', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    const stored = getStoredLatestContent();
+    if (!stored) {
+      return res.json({ success: true, latestContent: null });
+    }
+    const items = getStoredItems();
+    const exists = items.some((i) => i.id === stored.latestNewContentId);
+    res.json({ success: true, latestContent: exists ? stored : null });
+  });
+
+  app.post('/api/latest-content', async (req, res) => {
+    try {
+      const adminCheck = await verifyAdminRequest(req);
+      if (!adminCheck.isAdmin) {
+        return res.status(403).json({
+          success: false,
+          message: 'Chỉ Quản trị viên mới có quyền cập nhật nhãn nội dung mới nhất.',
+        });
+      }
+      const body = req.body || {};
+      if (body.clear === true || !body.latestNewContentId) {
+        saveStoredLatestContent(null);
+        broadcastRealtime({ type: 'latest_content_updated', latestContent: null, ts: Date.now() });
+        return res.json({ success: true, latestContent: null });
+      }
+
+      const id = String(body.latestNewContentId || '').trim();
+      const type = String(body.latestNewContentType || '').trim().slice(0, 64);
+      const zone = String(body.latestNewContentZone || '').trim().slice(0, 64);
+      if (!VALID_ITEM_ID_REGEX.test(id) || !type || !zone) {
+        return res.status(400).json({
+          success: false,
+          message: 'Dữ liệu nội dung mới nhất không hợp lệ.',
+        });
+      }
+
+      const now = Date.now();
+      const createdAtRaw = Number(body.latestNewContentCreatedAt);
+      const nextLatest: StoredLatestContent = {
+        latestNewContentId: id,
+        latestNewContentType: type,
+        latestNewContentZone: zone,
+        latestNewContentCreatedAt:
+          Number.isFinite(createdAtRaw) && createdAtRaw >= 0 ? Math.floor(createdAtRaw) : now,
+        updatedAt: now,
+      };
+      saveStoredLatestContent(nextLatest);
+      broadcastRealtime({ type: 'latest_content_updated', latestContent: nextLatest, ts: now });
+      return res.json({ success: true, latestContent: nextLatest });
+    } catch {
+      return res.status(500).json({
+        success: false,
+        message: 'Không thể lưu trạng thái nội dung mới nhất trên máy chủ',
+      });
+    }
+  });
+
   // 10. Content Items Endpoints (Không gian ảo 3D, Kho Ứng Dụng, Học Liệu Số, Thí Nghiệm Mô Phỏng)
   const ALLOWED_CONTENT_ZONES = new Set(['virtual_spaces', 'apps', 'games', 'simulations', 'management', 'guides']);
   const VALID_ITEM_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -1359,6 +1521,34 @@ async function startServer() {
       let items = getStoredItems();
       items = items.filter((i) => i.id !== id);
       saveStoredItems(items);
+
+      const currentLatest = getStoredLatestContent();
+      if (currentLatest?.latestNewContentId === id) {
+        const targetDayKey = getVnDayKey(currentLatest.latestNewContentCreatedAt);
+        const sameDaySibling = targetDayKey
+          ? items
+              .filter((item) => getVnDayKey(item?.createdAt) === targetDayKey)
+              .sort((a, b) => Number(b?.createdAt || 0) - Number(a?.createdAt || 0))[0]
+          : null;
+        const nextLatest: StoredLatestContent | null = sameDaySibling
+          ? {
+              latestNewContentId: String(sameDaySibling.id),
+              latestNewContentType: String(sameDaySibling.type || 'app').slice(0, 64),
+              latestNewContentZone: String(sameDaySibling.zone || 'apps').slice(0, 64),
+              latestNewContentCreatedAt: Number.isFinite(Number(sameDaySibling.createdAt))
+                ? Math.max(0, Math.floor(Number(sameDaySibling.createdAt)))
+                : currentLatest.latestNewContentCreatedAt,
+              updatedAt: Date.now(),
+            }
+          : null;
+        saveStoredLatestContent(nextLatest);
+        broadcastRealtime({
+          type: 'latest_content_updated',
+          latestContent: nextLatest,
+          ts: Date.now(),
+        });
+      }
+
       broadcastRealtime({ type: 'items_updated', itemId: id, ts: Date.now() });
       res.json({ success: true, message: 'Đã xóa nội dung khỏi máy chủ' });
     } catch (err: any) {
@@ -1401,6 +1591,8 @@ async function startServer() {
       }
 
       saveStoredItems([]);
+      saveStoredLatestContent(null);
+      broadcastRealtime({ type: 'latest_content_updated', latestContent: null, ts: Date.now() });
       broadcastRealtime({ type: 'items_updated', ts: Date.now() });
       res.json({ success: true, message: 'Đã xóa toàn bộ học liệu trên máy chủ' });
     } catch (err: any) {
@@ -1582,6 +1774,22 @@ async function startServer() {
         success: false,
         error: 'Không thể tạo giọng đọc AI lúc này. Vui lòng thử lại.',
       });
+    }
+  });
+
+  // 13. Activation Code & Utility App License Management API (Supabase PostgreSQL)
+  app.use('/api/licenses', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    try {
+      await handleLicenseApiRequest(req, res, broadcastRealtime);
+    } catch (err: unknown) {
+      console.error('Express /api/licenses error:', err);
+      if (!res.headersSent) {
+        res.status(500).json({
+          success: false,
+          message: 'Lỗi máy chủ khi xử lý bản quyền ứng dụng.',
+        });
+      }
     }
   });
 

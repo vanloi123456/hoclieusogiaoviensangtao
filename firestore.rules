@@ -100,6 +100,7 @@ service cloud.firestore {
           'grade',
           'subject',
           'creditCost',
+          'defaultLicenseMonths',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -115,6 +116,7 @@ service cloud.firestore {
         (!('grade' in data) || (data.grade is string && data.grade.size() <= 40)) &&
         (!('subject' in data) || (data.subject is string && data.subject.size() <= 60)) &&
         (!('creditCost' in data) || (data.creditCost is int && data.creditCost >= 0 && data.creditCost <= 100000)) &&
+        (!('defaultLicenseMonths' in data) || (data.defaultLicenseMonths is int && data.defaultLicenseMonths >= 1 && data.defaultLicenseMonths <= 120)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -144,6 +146,28 @@ service cloud.firestore {
       return data.keys().hasAll(['initialized', 'updatedAt']) &&
         data.keys().hasOnly(['initialized', 'updatedAt']) &&
         data.initialized is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLatestContentSetting(data) {
+      return data.keys().hasAll([
+          'latestNewContentId',
+          'latestNewContentType',
+          'latestNewContentZone',
+          'latestNewContentCreatedAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'latestNewContentId',
+          'latestNewContentType',
+          'latestNewContentZone',
+          'latestNewContentCreatedAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.latestNewContentId) &&
+        data.latestNewContentType is string && data.latestNewContentType.size() > 0 && data.latestNewContentType.size() <= 64 &&
+        data.latestNewContentZone is string && data.latestNewContentZone.size() > 0 && data.latestNewContentZone.size() <= 64 &&
+        data.latestNewContentCreatedAt is int && data.latestNewContentCreatedAt >= 0 && data.latestNewContentCreatedAt <= 9999999999999 &&
         data.updatedAt is timestamp;
     }
 
@@ -309,6 +333,7 @@ service cloud.firestore {
           'grade',
           'subject',
           'creditCost',
+          'defaultLicenseMonths',
           'updatedAt'
         ]);
 
@@ -340,9 +365,9 @@ service cloud.firestore {
       }
     }
 
-    // --- Collection: /site_settings/{settingId} (Branding, catalog & accounts initialization state) ---
+    // --- Collection: /site_settings/{settingId} (Branding, catalog, accounts & latest new content state) ---
     match /site_settings/{settingId} {
-      allow get: if settingId in ['branding', 'catalog', 'accounts'];
+      allow get: if settingId in ['branding', 'catalog', 'accounts', 'latest_content'];
       allow list: if false;
 
       allow create: if isAdmin() && (
@@ -354,6 +379,11 @@ service cloud.firestore {
         (
           settingId in ['catalog', 'accounts'] &&
           isValidCatalogSetting(incoming()) &&
+          incoming().updatedAt == request.time
+        ) ||
+        (
+          settingId == 'latest_content' &&
+          isValidLatestContentSetting(incoming()) &&
           incoming().updatedAt == request.time
         )
       );
@@ -379,10 +409,22 @@ service cloud.firestore {
           isValidCatalogSetting(incoming()) &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['initialized', 'updatedAt'])
+        ) ||
+        (
+          settingId == 'latest_content' &&
+          isValidLatestContentSetting(incoming()) &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'latestNewContentId',
+            'latestNewContentType',
+            'latestNewContentZone',
+            'latestNewContentCreatedAt',
+            'updatedAt'
+          ])
         )
       );
 
-      allow delete: if isAdmin() && settingId in ['branding', 'catalog', 'accounts'];
+      allow delete: if isAdmin() && settingId in ['branding', 'catalog', 'accounts', 'latest_content'];
     }
   }
 }
